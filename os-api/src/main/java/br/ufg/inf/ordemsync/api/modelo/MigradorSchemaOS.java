@@ -176,9 +176,7 @@ public class MigradorSchemaOS extends AbstractMongoEventListener<OrdemServicoDoc
             return null;
         }
         if (documento.getVersaoSchema() >= VERSAO_ATUAL_V2) {
-            if (documento.getLinhaDoTempo() == null) {
-                documento.setLinhaDoTempo(new ArrayList<>());
-            }
+            normalizarColecoesETotais(documento);
             return documento;
         }
 
@@ -228,7 +226,29 @@ public class MigradorSchemaOS extends AbstractMongoEventListener<OrdemServicoDoc
                 "MigradorSchemaOS"));
 
         documento.setVersaoSchema(VERSAO_ATUAL_V2);
+        normalizarColecoesETotais(documento);
         return documento;
+    }
+
+    private void normalizarColecoesETotais(OrdemServicoDocumento documento) {
+        if (documento.getLinhaDoTempo() == null) {
+            documento.setLinhaDoTempo(new ArrayList<>());
+        }
+        if (documento.getItens() == null) {
+            documento.setItens(new ArrayList<>());
+        }
+        if (documento.getHistoricoRevisoes() == null) {
+            documento.setHistoricoRevisoes(new ArrayList<>());
+        }
+        if (documento.getValorTotalPecas() == null) {
+            documento.setValorTotalPecas(BigDecimal.ZERO);
+        }
+        if (documento.getValorTotalServicos() == null) {
+            documento.setValorTotalServicos(BigDecimal.ZERO);
+        }
+        if (documento.getValorTotalGeral() == null) {
+            documento.setValorTotalGeral(BigDecimal.ZERO);
+        }
     }
 
     private String derivarCategoria(OrdemServicoDocumento documento) {

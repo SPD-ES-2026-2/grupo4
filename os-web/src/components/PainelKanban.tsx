@@ -4,21 +4,27 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import {
   Ativo,
   atualizarFichaTecnicaOS,
+  atualizarItensOS,
   atualizarOrdemServico,
   atualizarStatusOS,
+  CatalogoItem,
   Cliente,
   criarOrdemServico,
   ErroApi,
   FichaTecnica,
   formatarMoedaBrl,
+  ItemOrdemEmbutido,
   LaudoTecnicoEmbutido,
   listarAtivos,
+  listarCatalogo,
   listarClientes,
   listarOrdensServico,
+  listarRevisoesOS,
   listarTecnicos,
   listarTemplatesCategoria,
   OrdemServico,
   PrioridadeOS,
+  RevisaoOrcamento,
   StatusOrdemServico,
   Tecnico,
   TemplateCategoria,
@@ -27,6 +33,7 @@ import {
   criarFichaInicialPorCategoria,
   FormularioFichaDinamica,
 } from "@/components/FormularioFichaDinamica";
+import { HistoricoRevisoes } from "@/components/HistoricoRevisoes";
 
 interface DefinicaoColunaKanban {
   status: StatusOrdemServico;
@@ -99,7 +106,13 @@ const BADGE_PRIORIDADE: Record<PrioridadeOS, string> = {
   URGENTE: "bg-rose-100 text-rose-800",
 };
 
-type AbaDetalhes = "resumo" | "ficha" | "laudo" | "linhaTempo";
+type AbaDetalhes =
+  | "resumo"
+  | "orcamento"
+  | "revisoes"
+  | "ficha"
+  | "laudo"
+  | "linhaTempo";
 
 function sanitizarFichaAntesEnvio(ficha: FichaTecnica): FichaTecnica {
   if (ficha.tipoFicha === "SERVICO_GERAL") {
@@ -133,6 +146,7 @@ export function PainelKanban() {
   const [ativos, setAtivos] = useState<Ativo[]>([]);
   const [tecnicos, setTecnicos] = useState<Tecnico[]>([]);
   const [templates, setTemplates] = useState<TemplateCategoria[]>([]);
+  const [catalogo, setCatalogo] = useState<CatalogoItem[]>([]);
 
   const [filtroCategoria, setFiltroCategoria] = useState("");
   const [filtroProtocolo, setFiltroProtocolo] = useState("");
@@ -175,28 +189,46 @@ export function PainelKanban() {
   const [laudoSolucao, setLaudoSolucao] = useState("");
   const [laudoGarantiaDias, setLaudoGarantiaDias] = useState("90");
   const [laudoObservacoes, setLaudoObservacoes] = useState("");
+  const [itensEdicao, setItensEdicao] = useState<ItemOrdemEmbutido[]>([]);
+  const [catalogoSelecionadoId, setCatalogoSelecionadoId] = useState("");
+  const [itemQtd, setItemQtd] = useState("1");
+  const [itemValorUnitario, setItemValorUnitario] = useState("0.00");
+  const [itemDesconto, setItemDesconto] = useState("0.00");
+  const [motivoRevisao, setMotivoRevisao] = useState("");
+  const [revisoesDetalhes, setRevisoesDetalhes] = useState<RevisaoOrcamento[]>(
+    [],
+  );
+  const [carregandoRevisoes, setCarregandoRevisoes] = useState(false);
   const [processandoModal, setProcessandoModal] = useState(false);
 
   const carregarDados = useCallback(async () => {
     setCarregando(true);
     setMensagemErro(null);
     try {
-      const [listaOrdens, listaClientes, listaAtivos, listaTecnicos, listaTemplates] =
-        await Promise.all([
-          listarOrdensServico({
-            categoria: filtroCategoria || undefined,
-            protocolo: filtroProtocolo || undefined,
-          }),
-          listarClientes(),
-          listarAtivos(),
-          listarTecnicos({ apenasAtivos: true }),
-          listarTemplatesCategoria(),
-        ]);
+      const [
+        listaOrdens,
+        listaClientes,
+        listaAtivos,
+        listaTecnicos,
+        listaTemplates,
+        listaCatalogo,
+      ] = await Promise.all([
+        listarOrdensServico({
+          categoria: filtroCategoria || undefined,
+          protocolo: filtroProtocolo || undefined,
+        }),
+        listarClientes(),
+        listarAtivos(),
+        listarTecnicos({ apenasAtivos: true }),
+        listarTemplatesCategoria(),
+        listarCatalogo(),
+      ]);
       setOrdens(listaOrdens);
       setClientes(listaClientes);
       setAtivos(listaAtivos);
       setTecnicos(listaTecnicos);
       setTemplates(listaTemplates);
+      setCatalogo(listaCatalogo);
     } catch (erro) {
       setMensagemErro(
         erro instanceof ErroApi
@@ -220,6 +252,7 @@ export function PainelKanban() {
       listarAtivos(),
       listarTecnicos({ apenasAtivos: true }),
       listarTemplatesCategoria(),
+      listarCatalogo(),
     ])
       .then(
         ([
@@ -228,6 +261,7 @@ export function PainelKanban() {
           listaAtivos,
           listaTecnicos,
           listaTemplates,
+          listaCatalogo,
         ]) => {
           if (!ativo) {
             return;
@@ -237,6 +271,7 @@ export function PainelKanban() {
           setAtivos(listaAtivos);
           setTecnicos(listaTecnicos);
           setTemplates(listaTemplates);
+          setCatalogo(listaCatalogo);
           setMensagemErro(null);
         },
       )
@@ -300,10 +335,12 @@ export function PainelKanban() {
     ).length;
     const aguardando = ordensPorStatus.AGUARDANDO_APROVACAO.length;
     const concluidas = ordensPorStatus.CONCLUIDA.length;
-    const valorTotal = ordens.reduce(
-      (acc, item) => acc + (Number(item.valorEstimado) || 0),
-      0,
-    );
+    const valorTotal = ordens.reduce((acc, item) => {
+      const totalComputado = Number(item.valorTotalGeral) || 0;
+      const valor =
+        totalComputado > 0 ? totalComputado : Number(item.valorEstimado) || 0;
+      return acc + valor;
+    }, 0);
     return {
       total: ordens.length,
       emAndamento,
@@ -428,6 +465,133 @@ export function PainelKanban() {
     setLaudoSolucao(os.laudoTecnico?.solucao ?? "");
     setLaudoGarantiaDias(String(os.laudoTecnico?.garantiaDias ?? 90));
     setLaudoObservacoes(os.laudoTecnico?.observacoes ?? "");
+
+    setItensEdicao(os.itens ? os.itens.map((it) => ({ ...it })) : []);
+    setCatalogoSelecionadoId(catalogo[0]?.id ?? "");
+    setItemQtd("1");
+    setItemValorUnitario(
+      catalogo[0] ? String(catalogo[0].valorUnitarioPadrao) : "0.00",
+    );
+    setItemDesconto("0.00");
+    setMotivoRevisao("");
+    setRevisoesDetalhes(os.historicoRevisoes ?? []);
+  };
+
+  const totaisOrcamentoEdicao = useMemo(() => {
+    let pecas = 0;
+    let servicos = 0;
+    for (const item of itensEdicao) {
+      const bruto = (Number(item.quantidade) || 0) * (Number(item.valorUnitario) || 0);
+      const sub = Math.max(0, bruto - (Number(item.desconto) || 0));
+      if (item.tipo === "SERVICO") {
+        servicos += sub;
+      } else {
+        pecas += sub;
+      }
+    }
+    return { pecas, servicos, geral: pecas + servicos };
+  }, [itensEdicao]);
+
+  const aoTrocarItemCatalogo = (idCatalogo: string) => {
+    setCatalogoSelecionadoId(idCatalogo);
+    const encontrado = catalogo.find((c) => c.id === idCatalogo);
+    if (encontrado) {
+      setItemValorUnitario(String(encontrado.valorUnitarioPadrao));
+    }
+  };
+
+  const adicionarItemNaListaEdicao = () => {
+    const selecionado = catalogo.find((c) => c.id === catalogoSelecionadoId);
+    if (!selecionado) {
+      setMensagemErro("Selecione uma peca ou servico do catalogo.");
+      return;
+    }
+    const qtd = Number.parseFloat(itemQtd.replace(",", "."));
+    const unit = Number.parseFloat(itemValorUnitario.replace(",", "."));
+    const desc = Number.parseFloat(itemDesconto.replace(",", "."));
+    if (Number.isNaN(qtd) || qtd <= 0) {
+      setMensagemErro("Informe uma quantidade maior que zero.");
+      return;
+    }
+    if (Number.isNaN(unit) || unit < 0) {
+      setMensagemErro("Informe um valor unitario valido.");
+      return;
+    }
+    if (Number.isNaN(desc) || desc < 0) {
+      setMensagemErro("Informe um desconto valido (>= 0).");
+      return;
+    }
+    const subtotal = Math.max(0, Number((qtd * unit - desc).toFixed(2)));
+    const novo: ItemOrdemEmbutido = {
+      catalogoItemId: selecionado.id,
+      catalogoItemIdSql: selecionado.idSql,
+      codigo: selecionado.codigo,
+      nome: selecionado.nome,
+      tipo: selecionado.tipo,
+      unidadeMedida: selecionado.unidadeMedida,
+      quantidade: qtd,
+      valorUnitario: unit,
+      desconto: desc,
+      subtotal,
+    };
+    setItensEdicao((anterior) => [...anterior, novo]);
+    setItemQtd("1");
+    setItemDesconto("0.00");
+    setMensagemErro(null);
+  };
+
+  const removerItemDaListaEdicao = (indice: number) => {
+    setItensEdicao((anterior) => anterior.filter((_, idx) => idx !== indice));
+  };
+
+  const salvarOrcamentoDetalhes = async () => {
+    if (!ordemDetalhes) {
+      return;
+    }
+    setProcessandoModal(true);
+    setMensagemErro(null);
+    setMensagemSucesso(null);
+    try {
+      const atualizada = await atualizarItensOS(ordemDetalhes.id, {
+        itens: itensEdicao,
+        motivo: motivoRevisao.trim() || "ATUALIZACAO_ITENS",
+        autor: "PainelKanban",
+      });
+      setOrdens((lista) =>
+        lista.map((item) => (item.id === atualizada.id ? atualizada : item)),
+      );
+      setOrdemDetalhes(atualizada);
+      setItensEdicao(atualizada.itens ?? []);
+      setRevisoesDetalhes(atualizada.historicoRevisoes ?? []);
+      setMotivoRevisao("");
+      const versaoAtual = atualizada.historicoRevisoes?.length ?? 1;
+      setMensagemSucesso(
+        `Orcamento da OS ${atualizada.protocolo} salvo (revisao v${versaoAtual}) com total de ${formatarMoedaBrl(Number(atualizada.valorTotalGeral) || 0)}.`,
+      );
+    } catch (erro) {
+      setMensagemErro(
+        erro instanceof ErroApi
+          ? erro.message
+          : "Nao foi possivel salvar os itens do orcamento.",
+      );
+    } finally {
+      setProcessandoModal(false);
+    }
+  };
+
+  const abrirAbaDetalhes = async (aba: AbaDetalhes) => {
+    setAbaAtiva(aba);
+    if (aba === "revisoes" && ordemDetalhes) {
+      setCarregandoRevisoes(true);
+      try {
+        const lista = await listarRevisoesOS(ordemDetalhes.id);
+        setRevisoesDetalhes(lista);
+      } catch {
+        setRevisoesDetalhes(ordemDetalhes.historicoRevisoes ?? []);
+      } finally {
+        setCarregandoRevisoes(false);
+      }
+    }
   };
 
   const executarTransicaoStatus = async (
@@ -449,6 +613,7 @@ export function PainelKanban() {
       );
       if (ordemDetalhes?.id === atualizada.id) {
         setOrdemDetalhes(atualizada);
+        setRevisoesDetalhes(atualizada.historicoRevisoes ?? []);
         setObservacaoStatus("");
       }
       setMensagemSucesso(
@@ -753,16 +918,21 @@ export function PainelKanban() {
                               {os.categoria}
                             </span>
                             <span className="font-mono text-xs font-semibold text-slate-800">
-                              {formatarMoedaBrl(Number(os.valorEstimado) || 0)}
+                              {formatarMoedaBrl(
+                                (Number(os.valorTotalGeral) || 0) > 0
+                                  ? Number(os.valorTotalGeral)
+                                  : Number(os.valorEstimado) || 0,
+                              )}
                             </span>
                           </div>
 
                           <div className="mt-2 flex items-center justify-between text-[11px] text-slate-400">
                             <span>
-                              {os.laudoTecnico ? "Laudo 1:1 OK" : "Sem laudo"}
+                              {os.itens?.length ?? 0} item(ns) •{" "}
+                              {os.laudoTecnico ? "Laudo OK" : "Sem laudo"}
                             </span>
                             <span className="font-mono">
-                              schema v{os.versaoSchema}
+                              rev v{os.historicoRevisoes?.length || 1}
                             </span>
                           </div>
                         </article>
@@ -1046,15 +1216,23 @@ export function PainelKanban() {
               {(
                 [
                   ["resumo", "Resumo e Status"],
+                  ["orcamento", `Itens e Orcamento (${itensEdicao.length})`],
+                  [
+                    "revisoes",
+                    `Revisoes (${revisoesDetalhes.length || ordemDetalhes.historicoRevisoes?.length || 0})`,
+                  ],
                   ["ficha", "Ficha Tecnica Polimorfica"],
                   ["laudo", "Laudo Tecnico (1:1)"],
-                  ["linhaTempo", `Linha do Tempo (${ordemDetalhes.linhaDoTempo.length})`],
+                  [
+                    "linhaTempo",
+                    `Linha do Tempo (${ordemDetalhes.linhaDoTempo.length})`,
+                  ],
                 ] as Array<[AbaDetalhes, string]>
               ).map(([aba, rotulo]) => (
                 <button
                   key={aba}
                   type="button"
-                  onClick={() => setAbaAtiva(aba)}
+                  onClick={() => void abrirAbaDetalhes(aba)}
                   className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
                     abaAtiva === aba
                       ? "bg-sky-700 text-white"
@@ -1180,6 +1358,212 @@ export function PainelKanban() {
                     </div>
                   )}
                 </div>
+              </div>
+            )}
+
+            {abaAtiva === "orcamento" && (
+              <div className="mt-4 space-y-4">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div className="rounded-lg border border-slate-200 bg-white p-3.5">
+                    <p className="text-[11px] font-semibold uppercase text-slate-400">
+                      Total Pecas
+                    </p>
+                    <p className="mt-1 font-mono text-base font-bold text-slate-900">
+                      {formatarMoedaBrl(totaisOrcamentoEdicao.pecas)}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-slate-200 bg-white p-3.5">
+                    <p className="text-[11px] font-semibold uppercase text-slate-400">
+                      Total Servicos
+                    </p>
+                    <p className="mt-1 font-mono text-base font-bold text-slate-900">
+                      {formatarMoedaBrl(totaisOrcamentoEdicao.servicos)}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-sky-200 bg-sky-50 p-3.5">
+                    <p className="text-[11px] font-semibold uppercase text-sky-700">
+                      Total Geral da OS
+                    </p>
+                    <p className="mt-1 font-mono text-base font-bold text-sky-900">
+                      {formatarMoedaBrl(totaisOrcamentoEdicao.geral)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-3">
+                  <p className="text-xs font-semibold text-slate-700">
+                    Adicionar Peca ou Servico do Catalogo (N:M)
+                  </p>
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-6">
+                    <div className="sm:col-span-3">
+                      <label className="block text-[11px] font-semibold text-slate-600">
+                        Item do Catalogo
+                      </label>
+                      <select
+                        value={catalogoSelecionadoId}
+                        onChange={(e) => aoTrocarItemCatalogo(e.target.value)}
+                        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-sky-700 focus:outline-none"
+                      >
+                        <option value="">Selecione um item...</option>
+                        {catalogo.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.codigo} - {item.nome} ({item.tipo} |{" "}
+                            {formatarMoedaBrl(item.valorUnitarioPadrao)})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600">
+                        Qtd
+                      </label>
+                      <input
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        value={itemQtd}
+                        onChange={(e) => setItemQtd(e.target.value)}
+                        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-2 font-mono text-xs text-slate-900 focus:border-sky-700 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600">
+                        Unit. (R$)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={itemValorUnitario}
+                        onChange={(e) => setItemValorUnitario(e.target.value)}
+                        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-2 font-mono text-xs text-slate-900 focus:border-sky-700 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600">
+                        Desc. (R$)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={itemDesconto}
+                        onChange={(e) => setItemDesconto(e.target.value)}
+                        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-2 font-mono text-xs text-slate-900 focus:border-sky-700 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={adicionarItemNaListaEdicao}
+                      className="rounded-md bg-slate-800 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-900"
+                    >
+                      + Incluir Item no Orcamento
+                    </button>
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-slate-200 bg-white p-4">
+                  <p className="text-xs font-semibold text-slate-700">
+                    Itens Vinculados a OS
+                  </p>
+                  {itensEdicao.length === 0 ? (
+                    <p className="mt-3 rounded border border-dashed border-slate-300 p-4 text-center text-xs text-slate-500">
+                      Nenhum item adicionado a este orcamento.
+                    </p>
+                  ) : (
+                    <div className="mt-3 overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-slate-200 text-slate-500">
+                            <th className="py-1.5 pr-2">Codigo</th>
+                            <th className="py-1.5 pr-2">Item</th>
+                            <th className="py-1.5 pr-2">Tipo</th>
+                            <th className="py-1.5 pr-2 text-right">Qtd</th>
+                            <th className="py-1.5 pr-2 text-right">Unitario</th>
+                            <th className="py-1.5 pr-2 text-right">Desconto</th>
+                            <th className="py-1.5 pr-2 text-right">Subtotal</th>
+                            <th className="py-1.5 text-right">Acao</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {itensEdicao.map((it, idx) => {
+                            const sub = Math.max(
+                              0,
+                              (Number(it.quantidade) || 0) *
+                                (Number(it.valorUnitario) || 0) -
+                                (Number(it.desconto) || 0),
+                            );
+                            return (
+                              <tr key={`${it.codigo ?? it.nome}-${idx}`}>
+                                <td className="py-2 pr-2 font-mono text-sky-800">
+                                  {it.codigo || "-"}
+                                </td>
+                                <td className="py-2 pr-2 font-medium text-slate-800">
+                                  {it.nome}
+                                </td>
+                                <td className="py-2 pr-2 text-slate-600">
+                                  {it.tipo === "PECA" ? "Peca" : "Servico"}
+                                </td>
+                                <td className="py-2 pr-2 text-right font-mono">
+                                  {it.quantidade}
+                                </td>
+                                <td className="py-2 pr-2 text-right font-mono">
+                                  {formatarMoedaBrl(Number(it.valorUnitario) || 0)}
+                                </td>
+                                <td className="py-2 pr-2 text-right font-mono">
+                                  {formatarMoedaBrl(Number(it.desconto) || 0)}
+                                </td>
+                                <td className="py-2 pr-2 text-right font-mono font-semibold text-slate-900">
+                                  {formatarMoedaBrl(sub)}
+                                </td>
+                                <td className="py-2 text-right">
+                                  <button
+                                    type="button"
+                                    onClick={() => removerItemDaListaEdicao(idx)}
+                                    className="rounded px-2 py-0.5 font-semibold text-rose-700 hover:bg-rose-50"
+                                  >
+                                    Remover
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                  <input
+                    type="text"
+                    value={motivoRevisao}
+                    onChange={(e) => setMotivoRevisao(e.target.value)}
+                    placeholder="Motivo da revisao (ex.: Inclusao de peca adicional)..."
+                    className="flex-1 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-sky-700 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={processandoModal}
+                    onClick={() => void salvarOrcamentoDetalhes()}
+                    className="rounded-md bg-sky-700 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-800 disabled:opacity-60"
+                  >
+                    {processandoModal
+                      ? "Salvando..."
+                      : "Salvar Orcamento (Gerar Revisao)"}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {abaAtiva === "revisoes" && (
+              <div className="mt-4">
+                <HistoricoRevisoes
+                  revisoes={revisoesDetalhes}
+                  carregando={carregandoRevisoes}
+                />
               </div>
             )}
 

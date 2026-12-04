@@ -13,6 +13,7 @@ interface ItemMenu {
 const ITENS_MENU: ItemMenu[] = [
   { rotulo: "Inicio", href: "/", habilitado: true },
   { rotulo: "Painel Kanban", href: "/painel", habilitado: true },
+  { rotulo: "Catalogo", href: "/catalogo", habilitado: true },
   { rotulo: "Clientes", href: "/clientes", habilitado: true },
   { rotulo: "Ativos", href: "/ativos", habilitado: true },
   { rotulo: "Templates", href: "/templates", habilitado: true },

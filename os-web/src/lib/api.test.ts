@@ -1,17 +1,21 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   atualizarFichaTecnicaOS,
+  atualizarItensOS,
   atualizarStatusOS,
   buscarOrdemServicoPorProtocolo,
   criarAtivo,
   criarCliente,
+  criarItemCatalogo,
   criarOrdemServico,
   criarTemplateCategoria,
   ErroApi,
   formatarMoedaBrl,
   listarAtivos,
+  listarCatalogo,
   listarClientes,
   listarOrdensServico,
+  listarRevisoesOS,
   listarTemplatesCategoria,
 } from "./api";
 
@@ -302,5 +306,106 @@ describe("Cliente HTTP de os-web (api.ts)", () => {
       observacao: "Iniciado",
     });
     expect(movida.status).toBe("EM_DIAGNOSTICO");
+  });
+
+  it("deve consultar catalogo, atualizar itens N:M da OS e listar revisoes imutaveis", async () => {
+    const itemCatalogo = {
+      id: "cat-1",
+      idSql: null,
+      codigo: "PEC-001",
+      nome: "SSD NVMe 1TB",
+      tipo: "PECA",
+      unidadeMedida: "UN",
+      valorUnitarioPadrao: 380,
+      estoqueAtual: 8,
+      criadoEm: "2026-12-03T12:00:00Z",
+      atualizadoEm: "2026-12-03T12:00:00Z",
+    };
+
+    const revisao = {
+      versao: 2,
+      registradaEm: "2026-12-03T13:00:00Z",
+      autor: "PainelKanban",
+      motivo: "Inclusao de SSD",
+      statusNoMomento: "EM_DIAGNOSTICO",
+      valorEstimado: 450,
+      valorTotalPecas: 380,
+      valorTotalServicos: 120,
+      valorTotalGeral: 500,
+      itensSnapshot: [],
+    };
+
+    const mockFetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([itemCatalogo]), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(itemCatalogo), {
+          status: 201,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: "os-1",
+            protocolo: "OS-2026-0001",
+            valorTotalPecas: 380,
+            valorTotalServicos: 120,
+            valorTotalGeral: 500,
+            historicoRevisoes: [revisao],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([revisao]), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+
+    const catalogo = await listarCatalogo({ tipo: "PECA", termo: "SSD" });
+    expect(catalogo).toHaveLength(1);
+    expect(mockFetch).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining("/api/v1/catalogo?tipo=PECA&termo=SSD"),
+      expect.any(Object),
+    );
+
+    const criado = await criarItemCatalogo({
+      codigo: "PEC-001",
+      nome: "SSD NVMe 1TB",
+      tipo: "PECA",
+      unidadeMedida: "UN",
+      valorUnitarioPadrao: 380,
+      estoqueAtual: 8,
+    });
+    expect(criado.codigo).toBe("PEC-001");
+
+    const atualizada = await atualizarItensOS("os-1", {
+      itens: [
+        {
+          catalogoItemId: "cat-1",
+          codigo: "PEC-001",
+          nome: "SSD NVMe 1TB",
+          tipo: "PECA",
+          unidadeMedida: "UN",
+          quantidade: 1,
+          valorUnitario: 380,
+          desconto: 0,
+        },
+      ],
+      motivo: "Inclusao de SSD",
+    });
+    expect(atualizada.valorTotalGeral).toBe(500);
+
+    const revisoes = await listarRevisoesOS("os-1");
+    expect(revisoes).toHaveLength(1);
+    expect(revisoes[0].versao).toBe(2);
   });
 });

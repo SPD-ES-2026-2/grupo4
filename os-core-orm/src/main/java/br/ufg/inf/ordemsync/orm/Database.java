@@ -83,7 +83,9 @@ public class Database implements AutoCloseable {
                 Cliente.class,
                 Ativo.class,
                 Tecnico.class,
+                CatalogoItem.class,
                 OrdemServico.class,
+                ItemOrdemServico.class,
                 LaudoTecnico.class,
                 EventoOutbox.class);
     }

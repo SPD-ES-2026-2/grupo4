@@ -157,6 +157,63 @@ export type StatusOrdemServico =
 
 export type PrioridadeOS = "BAIXA" | "NORMAL" | "ALTA" | "URGENTE";
 
+export type TipoCatalogoItem = "PECA" | "SERVICO";
+
+export interface CatalogoItem {
+  id: string;
+  idSql: number | null;
+  codigo: string;
+  nome: string;
+  tipo: TipoCatalogoItem;
+  unidadeMedida: string;
+  valorUnitarioPadrao: number;
+  estoqueAtual: number;
+  criadoEm: string;
+  atualizadoEm: string;
+}
+
+export interface CatalogoItemRequisicao {
+  idSql?: number | null;
+  codigo: string;
+  nome: string;
+  tipo: TipoCatalogoItem;
+  unidadeMedida: string;
+  valorUnitarioPadrao: number;
+  estoqueAtual: number;
+}
+
+export interface ItemOrdemEmbutido {
+  catalogoItemId?: string | null;
+  catalogoItemIdSql?: number | null;
+  codigo?: string | null;
+  nome: string;
+  tipo: TipoCatalogoItem;
+  unidadeMedida?: string | null;
+  quantidade: number;
+  valorUnitario: number;
+  desconto: number;
+  subtotal?: number;
+}
+
+export interface RevisaoOrcamento {
+  versao: number;
+  registradaEm: string;
+  autor: string;
+  motivo: string;
+  statusNoMomento: StatusOrdemServico;
+  valorEstimado: number;
+  valorTotalPecas: number;
+  valorTotalServicos: number;
+  valorTotalGeral: number;
+  itensSnapshot: ItemOrdemEmbutido[];
+}
+
+export interface AtualizarItensOSRequisicao {
+  itens: ItemOrdemEmbutido[];
+  motivo?: string;
+  autor?: string;
+}
+
 export interface ClienteResumo {
   id?: string | null;
   idSql?: number | null;
@@ -212,11 +269,16 @@ export interface OrdemServico {
   problemaRelatado: string;
   observacoes: string;
   valorEstimado: number;
+  valorTotalPecas: number;
+  valorTotalServicos: number;
+  valorTotalGeral: number;
   cliente: ClienteResumo | null;
   ativo: AtivoResumo | null;
   tecnico: TecnicoResumo | null;
   fichaTecnica: FichaTecnica | null;
   laudoTecnico: LaudoTecnicoEmbutido | null;
+  itens: ItemOrdemEmbutido[];
+  historicoRevisoes: RevisaoOrcamento[];
   linhaDoTempo: EventoLinhaTempo[];
   versaoSchema: number;
   abertaEm: string;
@@ -242,6 +304,7 @@ export interface OrdemServicoRequisicao {
   valorEstimado?: number;
   fichaTecnica?: FichaTecnica | null;
   laudoTecnico?: LaudoTecnicoEmbutido | null;
+  itens?: ItemOrdemEmbutido[];
 }
 
 export interface AtualizarFichaTecnicaRequisicao {
@@ -600,6 +663,84 @@ export async function atualizarStatusOS(
  */
 export async function removerOrdemServico(id: string): Promise<void> {
   return requisitar<void>(`/api/v1/ordens-servico/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
+/**
+ * Atualiza a lista de itens N:M (pecas e servicos) de uma OS, recalculando os totais
+ * pre-computados e gravando um novo snapshot imutavel em historicoRevisoes[].
+ */
+export async function atualizarItensOS(
+  id: string,
+  dados: AtualizarItensOSRequisicao,
+): Promise<OrdemServico> {
+  return requisitar<OrdemServico>(
+    `/api/v1/ordens-servico/${encodeURIComponent(id)}/itens`,
+    {
+      method: "PUT",
+      body: JSON.stringify(dados),
+    },
+  );
+}
+
+/**
+ * Lista o historico imutavel de revisoes de orcamento (v1, v2, v3...) de uma ordem de servico.
+ */
+export async function listarRevisoesOS(id: string): Promise<RevisaoOrcamento[]> {
+  return requisitar<RevisaoOrcamento[]>(
+    `/api/v1/ordens-servico/${encodeURIComponent(id)}/revisoes`,
+  );
+}
+
+/**
+ * Lista pecas e servicos cadastrados no catalogo da os-api com filtros opcionais.
+ */
+export async function listarCatalogo(filtros?: {
+  tipo?: TipoCatalogoItem;
+  termo?: string;
+}): Promise<CatalogoItem[]> {
+  const params = new URLSearchParams();
+  if (filtros?.tipo) {
+    params.set("tipo", filtros.tipo);
+  }
+  if (filtros?.termo?.trim()) {
+    params.set("termo", filtros.termo.trim());
+  }
+  const query = params.toString() ? `?${params.toString()}` : "";
+  return requisitar<CatalogoItem[]>(`/api/v1/catalogo${query}`);
+}
+
+/**
+ * Cadastra uma nova peca ou servico no catalogo.
+ */
+export async function criarItemCatalogo(
+  dados: CatalogoItemRequisicao,
+): Promise<CatalogoItem> {
+  return requisitar<CatalogoItem>("/api/v1/catalogo", {
+    method: "POST",
+    body: JSON.stringify(dados),
+  });
+}
+
+/**
+ * Atualiza um item existente no catalogo.
+ */
+export async function atualizarItemCatalogo(
+  id: string,
+  dados: CatalogoItemRequisicao,
+): Promise<CatalogoItem> {
+  return requisitar<CatalogoItem>(`/api/v1/catalogo/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    body: JSON.stringify(dados),
+  });
+}
+
+/**
+ * Remove um item do catalogo pelo identificador no MongoDB.
+ */
+export async function removerItemCatalogo(id: string): Promise<void> {
+  return requisitar<void>(`/api/v1/catalogo/${encodeURIComponent(id)}`, {
     method: "DELETE",
   });
 }

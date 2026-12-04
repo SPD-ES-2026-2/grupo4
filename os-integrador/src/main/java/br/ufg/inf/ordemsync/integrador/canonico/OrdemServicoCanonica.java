@@ -2,18 +2,23 @@ package br.ufg.inf.ordemsync.integrador.canonico;
 
 import br.ufg.inf.ordemsync.integrador.sincronizacao.AntiLoopHashService;
 import br.ufg.inf.ordemsync.orm.Ativo;
+import br.ufg.inf.ordemsync.orm.CatalogoItem;
 import br.ufg.inf.ordemsync.orm.CategoriaAtivo;
 import br.ufg.inf.ordemsync.orm.Cliente;
+import br.ufg.inf.ordemsync.orm.ItemOrdemServico;
 import br.ufg.inf.ordemsync.orm.LaudoTecnico;
 import br.ufg.inf.ordemsync.orm.OrdemServico;
 import br.ufg.inf.ordemsync.orm.PrioridadeOS;
 import br.ufg.inf.ordemsync.orm.StatusOrdemServico;
 import br.ufg.inf.ordemsync.orm.Tecnico;
+import br.ufg.inf.ordemsync.orm.TipoCatalogoItem;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 
@@ -38,6 +43,7 @@ public class OrdemServicoCanonica {
     private String problemaRelatado;
     private String observacoes;
     private Double valorEstimado;
+    private Double valorTotal;
     private String abertaEm;
     private String atualizadaEm;
     private String concluidaEm;
@@ -61,6 +67,135 @@ public class OrdemServicoCanonica {
     private String tecnicoRegistroProfissional;
 
     private LaudoCanonico laudoTecnico;
+
+    private List<ItemOrdemCanonico> itens = new ArrayList<>();
+
+    /**
+     * Subestrutura canonica que transporta uma linha do orcamento N:M (peca ou servico) da OS.
+     */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class ItemOrdemCanonico {
+
+        private Integer catalogoItemIdSql;
+        private String catalogoItemIdMongo;
+        private String codigo;
+        private String nome;
+        private String tipo;
+        private String unidadeMedida;
+        private Double quantidade;
+        private Double valorUnitario;
+        private Double desconto;
+        private Double subtotal;
+
+        /**
+         * Construtor padrao para desserializacao JSON.
+         */
+        public ItemOrdemCanonico() {
+        }
+
+        /**
+         * Cria um item de orcamento canonico preenchido.
+         *
+         * @param catalogoItemIdSql   ID SQLite do item de catalogo
+         * @param catalogoItemIdMongo ObjectId MongoDB do item de catalogo
+         * @param codigo              codigo unico do item
+         * @param nome                nome descritivo da peca ou servico
+         * @param tipo                tipo ({@code PECA} ou {@code SERVICO})
+         * @param unidadeMedida       unidade comercial
+         * @param quantidade          quantidade aplicada
+         * @param valorUnitario       valor unitario em reais
+         * @param desconto            desconto em reais
+         * @param subtotal            subtotal calculado em reais
+         */
+        public ItemOrdemCanonico(
+                Integer catalogoItemIdSql,
+                String catalogoItemIdMongo,
+                String codigo,
+                String nome,
+                String tipo,
+                String unidadeMedida,
+                Double quantidade,
+                Double valorUnitario,
+                Double desconto,
+                Double subtotal) {
+            this.catalogoItemIdSql = catalogoItemIdSql;
+            this.catalogoItemIdMongo = catalogoItemIdMongo;
+            this.codigo = codigo;
+            this.nome = nome;
+            this.tipo = tipo;
+            this.unidadeMedida = unidadeMedida;
+            this.quantidade = quantidade;
+            this.valorUnitario = valorUnitario;
+            this.desconto = desconto;
+            this.subtotal = subtotal;
+        }
+
+        /**
+         * Converte um {@link ItemOrdemServico} relacional para o formato canonico.
+         *
+         * @param item                entidade associativa SQLite
+         * @param catalogoItemIdMongo ObjectId correlacionado do item de catalogo no MongoDB
+         * @return instancia preenchida de {@link ItemOrdemCanonico}
+         */
+        public static ItemOrdemCanonico deItemSql(ItemOrdemServico item, String catalogoItemIdMongo) {
+            if (item == null) {
+                return null;
+            }
+            CatalogoItem cat = item.getCatalogoItem();
+            return new ItemOrdemCanonico(
+                    cat != null ? cat.getId() : null,
+                    catalogoItemIdMongo,
+                    cat != null ? cat.getCodigo() : null,
+                    cat != null ? cat.getNome() : null,
+                    cat != null && cat.getTipo() != null ? cat.getTipo().name() : TipoCatalogoItem.PECA.name(),
+                    cat != null ? cat.getUnidadeMedida() : "UN",
+                    item.getQuantidade(),
+                    item.getValorUnitario(),
+                    item.getDesconto(),
+                    item.getSubtotal() != null ? item.getSubtotal() : item.recalcularSubtotal());
+        }
+
+        /** @return ID SQLite do item de catalogo */
+        public Integer getCatalogoItemIdSql() { return catalogoItemIdSql; }
+        /** @param catalogoItemIdSql ID SQLite do item de catalogo */
+        public void setCatalogoItemIdSql(Integer catalogoItemIdSql) { this.catalogoItemIdSql = catalogoItemIdSql; }
+        /** @return ObjectId MongoDB do item de catalogo */
+        public String getCatalogoItemIdMongo() { return catalogoItemIdMongo; }
+        /** @param catalogoItemIdMongo ObjectId MongoDB do item de catalogo */
+        public void setCatalogoItemIdMongo(String catalogoItemIdMongo) { this.catalogoItemIdMongo = catalogoItemIdMongo; }
+        /** @return codigo do item */
+        public String getCodigo() { return codigo; }
+        /** @param codigo codigo do item */
+        public void setCodigo(String codigo) { this.codigo = codigo; }
+        /** @return nome do item */
+        public String getNome() { return nome; }
+        /** @param nome nome do item */
+        public void setNome(String nome) { this.nome = nome; }
+        /** @return tipo ({@code PECA} ou {@code SERVICO}) */
+        public String getTipo() { return tipo; }
+        /** @param tipo tipo ({@code PECA} ou {@code SERVICO}) */
+        public void setTipo(String tipo) { this.tipo = tipo; }
+        /** @return unidade de medida */
+        public String getUnidadeMedida() { return unidadeMedida; }
+        /** @param unidadeMedida unidade de medida */
+        public void setUnidadeMedida(String unidadeMedida) { this.unidadeMedida = unidadeMedida; }
+        /** @return quantidade */
+        public Double getQuantidade() { return quantidade; }
+        /** @param quantidade quantidade */
+        public void setQuantidade(Double quantidade) { this.quantidade = quantidade; }
+        /** @return valor unitario */
+        public Double getValorUnitario() { return valorUnitario; }
+        /** @param valorUnitario valor unitario */
+        public void setValorUnitario(Double valorUnitario) { this.valorUnitario = valorUnitario; }
+        /** @return desconto */
+        public Double getDesconto() { return desconto; }
+        /** @param desconto desconto */
+        public void setDesconto(Double desconto) { this.desconto = desconto; }
+        /** @return subtotal */
+        public Double getSubtotal() { return subtotal; }
+        /** @param subtotal subtotal */
+        public void setSubtotal(Double subtotal) { this.subtotal = subtotal; }
+    }
 
     /**
      * Subestrutura canonica que transporta o laudo tecnico 1:1 vinculado a ordem de servico.
@@ -282,6 +417,30 @@ public class OrdemServicoCanonica {
             String clienteIdMongo,
             String ativoIdMongo,
             String tecnicoIdMongo) {
+        return deOrdemServicoSql(ordem, laudo, List.of(), idMongo, clienteIdMongo, ativoIdMongo, tecnicoIdMongo);
+    }
+
+    /**
+     * Converte uma entidade relacional {@link OrdemServico}, seu eventual {@link LaudoTecnico} 1:1
+     * e sua lista de {@link ItemOrdemServico} N:M para o modelo canonico.
+     *
+     * @param ordem          entidade SQLite de origem
+     * @param laudo          laudo tecnico 1:1 associado ou {@code null}
+     * @param itensSql       lista de itens N:M vinculados a ordem
+     * @param idMongo        identificador da ordem no MongoDB, quando ja conhecido
+     * @param clienteIdMongo identificador do cliente no MongoDB, quando conhecido
+     * @param ativoIdMongo   identificador do ativo no MongoDB, quando conhecido
+     * @param tecnicoIdMongo identificador do tecnico no MongoDB, quando conhecido
+     * @return instancia preenchida de {@link OrdemServicoCanonica}
+     */
+    public static OrdemServicoCanonica deOrdemServicoSql(
+            OrdemServico ordem,
+            LaudoTecnico laudo,
+            List<ItemOrdemServico> itensSql,
+            String idMongo,
+            String clienteIdMongo,
+            String ativoIdMongo,
+            String tecnicoIdMongo) {
         OrdemServicoCanonica c = new OrdemServicoCanonica();
         c.idSql = ordem.getId();
         c.idMongo = idMongo;
@@ -292,6 +451,7 @@ public class OrdemServicoCanonica {
         c.problemaRelatado = ordem.getProblemaRelatado();
         c.observacoes = ordem.getObservacoes();
         c.valorEstimado = ordem.getValorEstimado() != null ? ordem.getValorEstimado() : 0.0;
+        c.valorTotal = ordem.getValorTotal() != null ? ordem.getValorTotal() : 0.0;
         c.abertaEm = ordem.getAbertaEm();
         c.atualizadaEm = ordem.getAtualizadaEm();
         c.concluidaEm = ordem.getConcluidaEm();
@@ -329,6 +489,16 @@ public class OrdemServicoCanonica {
         }
 
         c.laudoTecnico = LaudoCanonico.deLaudoSql(laudo);
+        if (itensSql != null && !itensSql.isEmpty()) {
+            List<ItemOrdemCanonico> lista = new ArrayList<>(itensSql.size());
+            for (ItemOrdemServico item : itensSql) {
+                ItemOrdemCanonico convertido = ItemOrdemCanonico.deItemSql(item, null);
+                if (convertido != null) {
+                    lista.add(convertido);
+                }
+            }
+            c.itens = lista;
+        }
         return c;
     }
 
@@ -361,6 +531,7 @@ public class OrdemServicoCanonica {
             c.problemaRelatado = texto(raiz, "problemaRelatado");
             c.observacoes = texto(raiz, "observacoes");
             c.valorEstimado = raiz.hasNonNull("valorEstimado") ? raiz.get("valorEstimado").asDouble() : 0.0;
+            c.valorTotal = raiz.hasNonNull("valorTotal") ? raiz.get("valorTotal").asDouble() : 0.0;
             c.abertaEm = texto(raiz, "abertaEm");
             c.atualizadaEm = texto(raiz, "atualizadaEm");
             c.concluidaEm = texto(raiz, "concluidaEm");
@@ -406,6 +577,27 @@ public class OrdemServicoCanonica {
                         texto(laudo, "emitidoEm"),
                         texto(laudo, "atualizadoEm"));
             }
+
+            JsonNode itensNode = raiz.path("itens");
+            if (itensNode.isArray()) {
+                List<ItemOrdemCanonico> listaItens = new ArrayList<>();
+                for (JsonNode itemNode : itensNode) {
+                    if (itemNode.isObject()) {
+                        listaItens.add(new ItemOrdemCanonico(
+                                textoOuInt(itemNode, "catalogoItemIdSql"),
+                                texto(itemNode, "catalogoItemIdMongo"),
+                                texto(itemNode, "codigo"),
+                                texto(itemNode, "nome"),
+                                textoOuPadrao(itemNode, "tipo", TipoCatalogoItem.PECA.name()),
+                                textoOuPadrao(itemNode, "unidadeMedida", "UN"),
+                                itemNode.hasNonNull("quantidade") ? itemNode.get("quantidade").asDouble() : 1.0,
+                                itemNode.hasNonNull("valorUnitario") ? itemNode.get("valorUnitario").asDouble() : 0.0,
+                                itemNode.hasNonNull("desconto") ? itemNode.get("desconto").asDouble() : 0.0,
+                                itemNode.hasNonNull("subtotal") ? itemNode.get("subtotal").asDouble() : 0.0));
+                    }
+                }
+                c.itens = listaItens;
+            }
             return c;
         } catch (JsonProcessingException e) {
             throw new IllegalArgumentException("Payload outbox de OrdemServico invalido", e);
@@ -422,6 +614,28 @@ public class OrdemServicoCanonica {
         String valorFormatado = valorEstimado != null
                 ? String.format(Locale.ROOT, "%.2f", valorEstimado)
                 : "0.00";
+        String valorTotalFormatado = valorTotal != null
+                ? String.format(Locale.ROOT, "%.2f", valorTotal)
+                : "0.00";
+        StringBuilder resumoItens = new StringBuilder();
+        if (itens != null) {
+            for (ItemOrdemCanonico item : itens) {
+                if (item != null) {
+                    resumoItens.append(item.getCodigo() != null ? item.getCodigo().trim().toUpperCase(Locale.ROOT) : "")
+                            .append(':')
+                            .append(item.getNome() != null ? item.getNome().trim() : "")
+                            .append(':')
+                            .append(item.getTipo() != null ? item.getTipo().trim().toUpperCase(Locale.ROOT) : "")
+                            .append(':')
+                            .append(String.format(Locale.ROOT, "%.2f", item.getQuantidade() != null ? item.getQuantidade() : 0.0))
+                            .append(':')
+                            .append(String.format(Locale.ROOT, "%.2f", item.getValorUnitario() != null ? item.getValorUnitario() : 0.0))
+                            .append(':')
+                            .append(String.format(Locale.ROOT, "%.2f", item.getDesconto() != null ? item.getDesconto() : 0.0))
+                            .append(';');
+                }
+            }
+        }
         return HASH_SERVICE.calcularHashCampos(
                 protocolo != null ? protocolo.trim().toUpperCase(Locale.ROOT) : "",
                 status != null ? status.trim().toUpperCase(Locale.ROOT) : "",
@@ -431,6 +645,8 @@ public class OrdemServicoCanonica {
                 problemaRelatado,
                 observacoes,
                 valorFormatado,
+                valorTotalFormatado,
+                resumoItens.toString(),
                 clienteDocumento,
                 ativoIdentificadorUnico,
                 tecnicoRegistroProfissional,
@@ -1003,6 +1219,42 @@ public class OrdemServicoCanonica {
      */
     public void setLaudoTecnico(LaudoCanonico laudoTecnico) {
         this.laudoTecnico = laudoTecnico;
+    }
+
+    /**
+     * Retorna o valor total consolidado dos itens da OS.
+     *
+     * @return valor total em reais
+     */
+    public Double getValorTotal() {
+        return valorTotal;
+    }
+
+    /**
+     * Define o valor total consolidado dos itens da OS.
+     *
+     * @param valorTotal valor total em reais
+     */
+    public void setValorTotal(Double valorTotal) {
+        this.valorTotal = valorTotal;
+    }
+
+    /**
+     * Retorna a lista canonica de itens N:M (pecas e servicos) da ordem de servico.
+     *
+     * @return lista de {@link ItemOrdemCanonico}
+     */
+    public List<ItemOrdemCanonico> getItens() {
+        return itens;
+    }
+
+    /**
+     * Define a lista canonica de itens N:M da ordem de servico.
+     *
+     * @param itens lista de itens
+     */
+    public void setItens(List<ItemOrdemCanonico> itens) {
+        this.itens = itens != null ? new ArrayList<>(itens) : new ArrayList<>();
     }
 
     @Override

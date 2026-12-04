@@ -33,6 +33,8 @@
                     onAction="#abrirAtivos" styleClass="nav-button"/>
             <Button fx:id="btnOrdens" text="Ordens de Servico" maxWidth="Infinity"
                     onAction="#abrirOrdens" styleClass="nav-button"/>
+            <Button fx:id="btnCatalogo" text="Catalogo" maxWidth="Infinity"
+                    onAction="#abrirCatalogo" styleClass="nav-button"/>
             <Button fx:id="btnTecnicos" text="Tecnicos" maxWidth="Infinity"
                     onAction="#abrirTecnicos" styleClass="nav-button"/>
             <Button fx:id="btnSincronizacao" text="Sincronizacao" maxWidth="Infinity"

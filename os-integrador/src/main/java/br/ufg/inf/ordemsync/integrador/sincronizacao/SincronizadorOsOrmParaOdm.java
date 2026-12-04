@@ -134,5 +134,17 @@ public class SincronizadorOsOrmParaOdm {
                     .map(MapeamentoId::getIdMongo)
                     .ifPresent(canonico::setTecnicoIdMongo);
         }
+        if (canonico.getItens() != null) {
+            for (OrdemServicoCanonica.ItemOrdemCanonico item : canonico.getItens()) {
+                if (item != null
+                        && (item.getCatalogoItemIdMongo() == null || item.getCatalogoItemIdMongo().isBlank())
+                        && item.getCatalogoItemIdSql() != null) {
+                    mapeamentoRepositorio.buscarPorEntidadeEIdSql(
+                                    SincronizadorCatalogo.ENTIDADE_CATALOGO, item.getCatalogoItemIdSql())
+                            .map(MapeamentoId::getIdMongo)
+                            .ifPresent(item::setCatalogoItemIdMongo);
+                }
+            }
+        }
     }
 }

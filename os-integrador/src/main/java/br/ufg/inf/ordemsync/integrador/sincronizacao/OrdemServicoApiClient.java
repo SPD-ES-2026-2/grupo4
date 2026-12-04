@@ -12,7 +12,9 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -228,6 +230,27 @@ public class OrdemServicoApiClient implements DestinoApiOrdemServico {
             laudo.put("garantiaDias", ordem.getLaudoTecnico().getGarantiaDias());
             laudo.put("observacoes", ordem.getLaudoTecnico().getObservacoes());
             mapa.put("laudoTecnico", laudo);
+        }
+
+        if (ordem.getItens() != null) {
+            List<Map<String, Object>> itensMapa = new ArrayList<>();
+            for (OrdemServicoCanonica.ItemOrdemCanonico item : ordem.getItens()) {
+                if (item != null) {
+                    Map<String, Object> itemMap = new LinkedHashMap<>();
+                    itemMap.put("catalogoItemId", item.getCatalogoItemIdMongo());
+                    itemMap.put("catalogoItemIdSql", item.getCatalogoItemIdSql());
+                    itemMap.put("codigo", item.getCodigo());
+                    itemMap.put("nome", item.getNome());
+                    itemMap.put("tipo", item.getTipo());
+                    itemMap.put("unidadeMedida", item.getUnidadeMedida());
+                    itemMap.put("quantidade", item.getQuantidade());
+                    itemMap.put("valorUnitario", item.getValorUnitario());
+                    itemMap.put("desconto", item.getDesconto());
+                    itemMap.put("subtotal", item.getSubtotal());
+                    itensMapa.add(itemMap);
+                }
+            }
+            mapa.put("itens", itensMapa);
         }
 
         return objectMapper.writeValueAsString(mapa);

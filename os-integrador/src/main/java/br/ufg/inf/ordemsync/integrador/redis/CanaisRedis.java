@@ -14,6 +14,9 @@ public final class CanaisRedis {
     /** Canal dedicado a sincronizacao de eventos CRUD da entidade Tecnico. */
     public static final String CANAL_TECNICOS = "ordemsync:tecnicos";
 
+    /** Canal dedicado a sincronizacao de eventos CRUD do catalogo de pecas e servicos. */
+    public static final String CANAL_CATALOGO = "ordemsync:catalogo";
+
     /** Canal dedicado a sincronizacao de ordens de servico do SQLite (ORM) para o MongoDB (ODM). */
     public static final String CANAL_OS_ORM_PARA_ODM = "ordemsync:os:orm-para-odm";
 

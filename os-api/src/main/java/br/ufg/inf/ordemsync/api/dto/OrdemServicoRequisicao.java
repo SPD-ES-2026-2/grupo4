@@ -3,6 +3,7 @@ package br.ufg.inf.ordemsync.api.dto;
 import br.ufg.inf.ordemsync.api.modelo.AtivoResumo;
 import br.ufg.inf.ordemsync.api.modelo.ClienteResumo;
 import br.ufg.inf.ordemsync.api.modelo.FichaTecnicaBase;
+import br.ufg.inf.ordemsync.api.modelo.ItemOrdemEmbutido;
 import br.ufg.inf.ordemsync.api.modelo.LaudoTecnicoEmbutido;
 import br.ufg.inf.ordemsync.api.modelo.PrioridadeOS;
 import br.ufg.inf.ordemsync.api.modelo.StatusOrdemServico;
@@ -13,6 +14,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 /**
  * Payload de entrada validado para criacao ou atualizacao de uma ordem de servico via REST (JSON ou XML).
@@ -34,6 +36,7 @@ import java.math.BigDecimal;
  * @param valorEstimado    valor estimado inicial em reais
  * @param fichaTecnica     ficha tecnica polimorfica opcional
  * @param laudoTecnico     laudo tecnico 1:1 embutido opcional
+ * @param itens            lista opcional de itens N:M (pecas e servicos) do orcamento
  */
 public record OrdemServicoRequisicao(
         Integer idSql,
@@ -62,5 +65,50 @@ public record OrdemServicoRequisicao(
         @Valid
         FichaTecnicaBase fichaTecnica,
         @Valid
-        LaudoTecnicoEmbutido laudoTecnico) {
+        LaudoTecnicoEmbutido laudoTecnico,
+        List<@Valid ItemOrdemEmbutido> itens) {
+
+    /**
+     * Construtor de conveniencia sem a lista inicial de itens N:M.
+     *
+     * @param idSql            identificador SQLite
+     * @param protocolo        codigo de protocolo
+     * @param clienteId        ID do cliente
+     * @param ativoId          ID do ativo
+     * @param tecnicoId        ID do tecnico
+     * @param cliente          resumo do cliente
+     * @param ativo            resumo do ativo
+     * @param tecnico          resumo do tecnico
+     * @param categoria        categoria da OS
+     * @param status           status da OS
+     * @param prioridade       prioridade da OS
+     * @param titulo           titulo da OS
+     * @param problemaRelatado problema relatado
+     * @param observacoes      observacoes
+     * @param valorEstimado    valor estimado
+     * @param fichaTecnica     ficha tecnica
+     * @param laudoTecnico     laudo tecnico
+     */
+    public OrdemServicoRequisicao(
+            Integer idSql,
+            String protocolo,
+            String clienteId,
+            String ativoId,
+            String tecnicoId,
+            ClienteResumo cliente,
+            AtivoResumo ativo,
+            TecnicoResumo tecnico,
+            String categoria,
+            StatusOrdemServico status,
+            PrioridadeOS prioridade,
+            String titulo,
+            String problemaRelatado,
+            String observacoes,
+            BigDecimal valorEstimado,
+            FichaTecnicaBase fichaTecnica,
+            LaudoTecnicoEmbutido laudoTecnico) {
+        this(idSql, protocolo, clienteId, ativoId, tecnicoId, cliente, ativo, tecnico,
+                categoria, status, prioridade, titulo, problemaRelatado, observacoes,
+                valorEstimado, fichaTecnica, laudoTecnico, null);
+    }
 }

@@ -6,6 +6,7 @@ import org.springframework.data.mongodb.core.index.Indexed;
 import org.springframework.data.mongodb.core.mapping.Document;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -48,6 +49,12 @@ public class OrdemServicoDocumento {
 
     private BigDecimal valorEstimado;
 
+    private BigDecimal valorTotalPecas = BigDecimal.ZERO;
+
+    private BigDecimal valorTotalServicos = BigDecimal.ZERO;
+
+    private BigDecimal valorTotalGeral = BigDecimal.ZERO;
+
     private ClienteResumo cliente;
 
     private AtivoResumo ativo;
@@ -57,6 +64,10 @@ public class OrdemServicoDocumento {
     private FichaTecnicaBase fichaTecnica;
 
     private LaudoTecnicoEmbutido laudoTecnico;
+
+    private List<ItemOrdemEmbutido> itens = new ArrayList<>();
+
+    private List<RevisaoOrcamento> historicoRevisoes = new ArrayList<>();
 
     private List<EventoLinhaTempo> linhaDoTempo = new ArrayList<>();
 
@@ -84,6 +95,43 @@ public class OrdemServicoDocumento {
             this.linhaDoTempo = new ArrayList<>();
         }
         this.linhaDoTempo.add(evento);
+    }
+
+    /**
+     * Anexa uma nova revisao imutavel ao historico {@code historicoRevisoes[]}.
+     *
+     * @param revisao snapshot de revisao de orcamento
+     */
+    public void adicionarRevisaoOrcamento(RevisaoOrcamento revisao) {
+        if (this.historicoRevisoes == null) {
+            this.historicoRevisoes = new ArrayList<>();
+        }
+        this.historicoRevisoes.add(revisao);
+    }
+
+    /**
+     * Aplica o Computed Pattern recalculando os subtotais de todos os itens embutidos
+     * e atualizando os campos pre-computados {@code valorTotalPecas}, {@code valorTotalServicos}
+     * e {@code valorTotalGeral}.
+     */
+    public void recalcularTotaisComputados() {
+        BigDecimal pecas = BigDecimal.ZERO;
+        BigDecimal servicos = BigDecimal.ZERO;
+        if (this.itens != null) {
+            for (ItemOrdemEmbutido item : this.itens) {
+                if (item != null) {
+                    BigDecimal sub = item.recalcularSubtotal();
+                    if (item.getTipo() == TipoCatalogoItem.SERVICO) {
+                        servicos = servicos.add(sub);
+                    } else {
+                        pecas = pecas.add(sub);
+                    }
+                }
+            }
+        }
+        this.valorTotalPecas = pecas.setScale(2, RoundingMode.HALF_UP);
+        this.valorTotalServicos = servicos.setScale(2, RoundingMode.HALF_UP);
+        this.valorTotalGeral = this.valorTotalPecas.add(this.valorTotalServicos).setScale(2, RoundingMode.HALF_UP);
     }
 
     /**
@@ -264,6 +312,96 @@ public class OrdemServicoDocumento {
      */
     public void setValorEstimado(BigDecimal valorEstimado) {
         this.valorEstimado = valorEstimado;
+    }
+
+    /**
+     * Retorna o valor pre-computado correspondente a soma dos itens do tipo {@code PECA}.
+     *
+     * @return total de pecas em reais
+     */
+    public BigDecimal getValorTotalPecas() {
+        return valorTotalPecas != null ? valorTotalPecas : BigDecimal.ZERO;
+    }
+
+    /**
+     * Define o valor pre-computado de pecas.
+     *
+     * @param valorTotalPecas total de pecas em reais
+     */
+    public void setValorTotalPecas(BigDecimal valorTotalPecas) {
+        this.valorTotalPecas = valorTotalPecas != null ? valorTotalPecas : BigDecimal.ZERO;
+    }
+
+    /**
+     * Retorna o valor pre-computado correspondente a soma dos itens do tipo {@code SERVICO}.
+     *
+     * @return total de servicos em reais
+     */
+    public BigDecimal getValorTotalServicos() {
+        return valorTotalServicos != null ? valorTotalServicos : BigDecimal.ZERO;
+    }
+
+    /**
+     * Define o valor pre-computado de servicos.
+     *
+     * @param valorTotalServicos total de servicos em reais
+     */
+    public void setValorTotalServicos(BigDecimal valorTotalServicos) {
+        this.valorTotalServicos = valorTotalServicos != null ? valorTotalServicos : BigDecimal.ZERO;
+    }
+
+    /**
+     * Retorna o valor total geral pre-computado ({@code valorTotalPecas + valorTotalServicos}).
+     *
+     * @return total geral do orcamento em reais
+     */
+    public BigDecimal getValorTotalGeral() {
+        return valorTotalGeral != null ? valorTotalGeral : BigDecimal.ZERO;
+    }
+
+    /**
+     * Define o valor total geral pre-computado do orcamento.
+     *
+     * @param valorTotalGeral total geral em reais
+     */
+    public void setValorTotalGeral(BigDecimal valorTotalGeral) {
+        this.valorTotalGeral = valorTotalGeral != null ? valorTotalGeral : BigDecimal.ZERO;
+    }
+
+    /**
+     * Retorna a lista de itens N:M (pecas e servicos) embutidos nesta ordem de servico.
+     *
+     * @return lista de {@link ItemOrdemEmbutido}
+     */
+    public List<ItemOrdemEmbutido> getItens() {
+        return itens;
+    }
+
+    /**
+     * Define a lista de itens N:M embutidos na ordem de servico.
+     *
+     * @param itens lista de itens
+     */
+    public void setItens(List<ItemOrdemEmbutido> itens) {
+        this.itens = itens != null ? new ArrayList<>(itens) : new ArrayList<>();
+    }
+
+    /**
+     * Retorna o historico de snapshots imutaveis de revisoes de orcamento ({@code v1}, {@code v2}...).
+     *
+     * @return lista de {@link RevisaoOrcamento}
+     */
+    public List<RevisaoOrcamento> getHistoricoRevisoes() {
+        return historicoRevisoes;
+    }
+
+    /**
+     * Define o historico de revisoes imutaveis (utilizado pelo Spring Data MongoDB na leitura).
+     *
+     * @param historicoRevisoes lista de revisoes
+     */
+    public void setHistoricoRevisoes(List<RevisaoOrcamento> historicoRevisoes) {
+        this.historicoRevisoes = historicoRevisoes != null ? new ArrayList<>(historicoRevisoes) : new ArrayList<>();
     }
 
     /**

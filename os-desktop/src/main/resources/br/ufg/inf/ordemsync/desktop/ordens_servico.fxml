@@ -5,6 +5,7 @@
 <?import javafx.scene.control.ComboBox?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.ScrollPane?>
+<?import javafx.scene.control.Separator?>
 <?import javafx.scene.control.TableColumn?>
 <?import javafx.scene.control.TableView?>
 <?import javafx.scene.control.TextArea?>
@@ -26,34 +27,97 @@
     <HBox alignment="CENTER_LEFT" spacing="12">
         <VBox spacing="2">
             <Label text="Ordens de Servico" styleClass="titulo-pagina"/>
-            <Label text="Gestao offline-first com maquina de estados, laudo tecnico 1:1 e gravacao atomica no Outbox."
+            <Label text="Gestao offline-first com maquina de estados, itens N:M, laudo 1:1 e exportacao JSON/XML."
                    styleClass="subtitulo-pagina"/>
         </VBox>
         <Region HBox.hgrow="ALWAYS"/>
-        <ComboBox fx:id="comboFiltroStatus" promptText="Status" prefWidth="185" styleClass="campo-texto"/>
-        <TextField fx:id="campoBuscaProtocolo" promptText="Buscar protocolo ou titulo..." prefWidth="220"
+        <ComboBox fx:id="comboFiltroStatus" promptText="Status" prefWidth="175" styleClass="campo-texto"/>
+        <TextField fx:id="campoBuscaProtocolo" promptText="Buscar protocolo ou titulo..." prefWidth="205"
                    styleClass="campo-texto"/>
         <Button text="Nova OS" onAction="#novaOrdem" styleClass="botao-secundario"/>
     </HBox>
 
     <HBox spacing="18" VBox.vgrow="ALWAYS">
-        <VBox spacing="10" styleClass="cartao" HBox.hgrow="ALWAYS">
-            <Label text="Ordens Registradas" styleClass="titulo-cartao"/>
-            <TableView fx:id="tabelaOrdens" VBox.vgrow="ALWAYS" styleClass="tabela-dados">
-                <columns>
-                    <TableColumn fx:id="colunaProtocolo" text="Protocolo" prefWidth="125"/>
-                    <TableColumn fx:id="colunaCliente" text="Cliente" prefWidth="155"/>
-                    <TableColumn fx:id="colunaAtivo" text="Ativo" prefWidth="165"/>
-                    <TableColumn fx:id="colunaPrioridade" text="Prioridade" prefWidth="90"/>
-                    <TableColumn fx:id="colunaStatus" text="Status" prefWidth="155"/>
-                </columns>
-                <columnResizePolicy>
-                    <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
-                </columnResizePolicy>
-            </TableView>
+        <VBox spacing="14" HBox.hgrow="ALWAYS">
+            <VBox spacing="10" styleClass="cartao" VBox.vgrow="ALWAYS">
+                <HBox alignment="CENTER_LEFT" spacing="8">
+                    <Label text="Ordens Registradas" styleClass="titulo-cartao"/>
+                    <Region HBox.hgrow="ALWAYS"/>
+                    <Button fx:id="btnExportarJson" text="Exportar JSON" onAction="#exportarJson"
+                            styleClass="botao-secundario"/>
+                    <Button fx:id="btnExportarXml" text="Exportar XML" onAction="#exportarXml"
+                            styleClass="botao-secundario"/>
+                </HBox>
+                <TableView fx:id="tabelaOrdens" VBox.vgrow="ALWAYS" prefHeight="250" styleClass="tabela-dados">
+                    <columns>
+                        <TableColumn fx:id="colunaProtocolo" text="Protocolo" prefWidth="115"/>
+                        <TableColumn fx:id="colunaCliente" text="Cliente" prefWidth="140"/>
+                        <TableColumn fx:id="colunaAtivo" text="Ativo" prefWidth="145"/>
+                        <TableColumn fx:id="colunaPrioridade" text="Prioridade" prefWidth="80"/>
+                        <TableColumn fx:id="colunaValorTotal" text="Total OS" prefWidth="95"/>
+                        <TableColumn fx:id="colunaStatus" text="Status" prefWidth="140"/>
+                    </columns>
+                    <columnResizePolicy>
+                        <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
+                    </columnResizePolicy>
+                </TableView>
+            </VBox>
+
+            <VBox spacing="10" styleClass="cartao">
+                <HBox alignment="CENTER_LEFT" spacing="12">
+                    <Label text="Orcamento e Itens da OS (N:M)" styleClass="titulo-cartao"/>
+                    <Region HBox.hgrow="ALWAYS"/>
+                    <Label fx:id="rotuloTotalPecas" text="Pecas: R$ 0,00" styleClass="subtitulo-pagina"/>
+                    <Label fx:id="rotuloTotalServicos" text="Servicos: R$ 0,00" styleClass="subtitulo-pagina"/>
+                    <Label fx:id="rotuloTotalGeral" text="Total OS: R$ 0,00" styleClass="titulo-cartao"/>
+                </HBox>
+
+                <HBox spacing="8" alignment="BOTTOM_LEFT">
+                    <VBox spacing="4" HBox.hgrow="ALWAYS">
+                        <Label text="Peca ou Servico do Catalogo" styleClass="rotulo-campo"/>
+                        <ComboBox fx:id="comboCatalogoItem" promptText="Selecione um item..." maxWidth="Infinity"
+                                  styleClass="campo-texto"/>
+                    </VBox>
+                    <VBox spacing="4" prefWidth="75">
+                        <Label text="Qtd" styleClass="rotulo-campo"/>
+                        <TextField fx:id="campoItemQuantidade" text="1" styleClass="campo-texto"/>
+                    </VBox>
+                    <VBox spacing="4" prefWidth="95">
+                        <Label text="Unit. (R$)" styleClass="rotulo-campo"/>
+                        <TextField fx:id="campoItemValorUnitario" text="0.00" styleClass="campo-texto"/>
+                    </VBox>
+                    <VBox spacing="4" prefWidth="90">
+                        <Label text="Desc. (R$)" styleClass="rotulo-campo"/>
+                        <TextField fx:id="campoItemDesconto" text="0.00" styleClass="campo-texto"/>
+                    </VBox>
+                    <VBox spacing="4" prefWidth="105">
+                        <Label text="Prev. Sub." styleClass="rotulo-campo"/>
+                        <Label fx:id="rotuloPreviaSubtotal" text="R$ 0,00" styleClass="rotulo-campo"/>
+                    </VBox>
+                    <Button fx:id="btnAdicionarItem" text="+ Item" onAction="#adicionarItemOrcamento"
+                            styleClass="botao-primario"/>
+                    <Button fx:id="btnRemoverItem" text="Remover" onAction="#removerItemOrcamento"
+                            styleClass="botao-perigo"/>
+                </HBox>
+
+                <TableView fx:id="tabelaItens" prefHeight="155" styleClass="tabela-dados">
+                    <columns>
+                        <TableColumn fx:id="colunaItemCodigo" text="Codigo" prefWidth="80"/>
+                        <TableColumn fx:id="colunaItemNome" text="Descricao" prefWidth="185"/>
+                        <TableColumn fx:id="colunaItemTipo" text="Tipo" prefWidth="70"/>
+                        <TableColumn fx:id="colunaItemQtd" text="Qtd" prefWidth="55"/>
+                        <TableColumn fx:id="colunaItemUnitario" text="Unitario" prefWidth="85"/>
+                        <TableColumn fx:id="colunaItemDesconto" text="Desconto" prefWidth="80"/>
+                        <TableColumn fx:id="colunaItemSubtotal" text="Subtotal" prefWidth="95"/>
+                    </columns>
+                    <columnResizePolicy>
+                        <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
+                    </columnResizePolicy>
+                </TableView>
+            </VBox>
         </VBox>
 
-        <ScrollPane fitToWidth="true" prefWidth="365" minWidth="335" styleClass="cartao">
+        <ScrollPane fitToWidth="true" prefWidth="355" minWidth="325" styleClass="cartao">
             <content>
                 <VBox spacing="10">
                     <Label text="Dados da Ordem de Servico" styleClass="titulo-cartao"/>
@@ -117,6 +181,8 @@
                         <TextField fx:id="campoObservacoes" promptText="Anotacoes internas opcionais"
                                    styleClass="campo-texto"/>
                     </VBox>
+
+                    <Separator/>
 
                     <Label fx:id="rotuloFeedback" wrapText="true" minHeight="32"/>
 

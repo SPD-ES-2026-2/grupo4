@@ -4,7 +4,10 @@ import com.j256.ormlite.field.DataType;
 import com.j256.ormlite.field.DatabaseField;
 import com.j256.ormlite.table.DatabaseTable;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -48,6 +51,9 @@ public class OrdemServico {
     @DatabaseField(columnName = "valor_estimado")
     private Double valorEstimado;
 
+    @DatabaseField(columnName = "valor_total")
+    private Double valorTotal;
+
     @DatabaseField(columnName = "aberta_em", canBeNull = false)
     private String abertaEm;
 
@@ -65,6 +71,7 @@ public class OrdemServico {
         this.status = StatusOrdemServico.ABERTA;
         this.prioridade = PrioridadeOS.NORMAL;
         this.valorEstimado = 0.0;
+        this.valorTotal = 0.0;
         this.abertaEm = agora;
         this.atualizadaEm = agora;
     }
@@ -120,6 +127,28 @@ public class OrdemServico {
         if (novoStatus == StatusOrdemServico.CONCLUIDA) {
             this.concluidaEm = agora;
         }
+    }
+
+    /**
+     * Recalcula o {@code valorTotal} da ordem de servico somando os subtotais de todos os itens
+     * associados (relacao N:M) com precisao de duas casas decimais.
+     *
+     * @param itens lista de {@link ItemOrdemServico} pertencentes a esta ordem
+     * @return valor total recalculado em reais
+     */
+    public Double recalcularValorTotal(List<ItemOrdemServico> itens) {
+        BigDecimal soma = BigDecimal.ZERO;
+        if (itens != null) {
+            for (ItemOrdemServico item : itens) {
+                if (item != null) {
+                    Double sub = item.getSubtotal() != null ? item.getSubtotal() : item.recalcularSubtotal();
+                    soma = soma.add(BigDecimal.valueOf(sub));
+                }
+            }
+        }
+        this.valorTotal = soma.setScale(2, RoundingMode.HALF_UP).doubleValue();
+        this.atualizadaEm = Instant.now().toString();
+        return this.valorTotal;
     }
 
     /**
@@ -329,6 +358,24 @@ public class OrdemServico {
      */
     public void setValorEstimado(Double valorEstimado) {
         this.valorEstimado = valorEstimado;
+    }
+
+    /**
+     * Retorna o valor total consolidado dos itens (pecas e servicos) da ordem em reais.
+     *
+     * @return valor total calculado dos itens
+     */
+    public Double getValorTotal() {
+        return valorTotal;
+    }
+
+    /**
+     * Define o valor total consolidado dos itens da ordem em reais.
+     *
+     * @param valorTotal valor total em reais
+     */
+    public void setValorTotal(Double valorTotal) {
+        this.valorTotal = valorTotal;
     }
 
     /**

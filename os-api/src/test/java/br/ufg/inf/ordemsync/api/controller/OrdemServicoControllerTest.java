@@ -8,8 +8,11 @@ import br.ufg.inf.ordemsync.api.modelo.AtributoDinamico;
 import br.ufg.inf.ordemsync.api.modelo.ClienteResumo;
 import br.ufg.inf.ordemsync.api.modelo.EventoLinhaTempo;
 import br.ufg.inf.ordemsync.api.modelo.FichaServicoGeral;
+import br.ufg.inf.ordemsync.api.modelo.ItemOrdemEmbutido;
 import br.ufg.inf.ordemsync.api.modelo.PrioridadeOS;
+import br.ufg.inf.ordemsync.api.modelo.RevisaoOrcamento;
 import br.ufg.inf.ordemsync.api.modelo.StatusOrdemServico;
+import br.ufg.inf.ordemsync.api.modelo.TipoCatalogoItem;
 import br.ufg.inf.ordemsync.api.servico.OrdemServicoService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,6 +34,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -75,22 +79,90 @@ class OrdemServicoControllerTest {
     }
 
     @Test
-    @DisplayName("Deve consultar OS por protocolo em JSON e XML")
-    void deveConsultarPorProtocoloEmJsonEXml() throws Exception {
+    @DisplayName("Deve consultar OS por protocolo e por ID negociando JSON e XML (Accept: application/xml)")
+    void deveConsultarPorProtocoloEIdEmJsonEXml() throws Exception {
         OrdemServicoResposta resposta = construirRespostaExemplo("os-2", "OS-2026-0002", StatusOrdemServico.EM_DIAGNOSTICO);
         when(ordemServicoService.buscarPorProtocolo("OS-2026-0002")).thenReturn(resposta);
+        when(ordemServicoService.buscarPorId("os-2")).thenReturn(resposta);
 
         mockMvc.perform(get("/api/v1/ordens-servico/protocolo/OS-2026-0002")
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.protocolo").value("OS-2026-0002"))
-                .andExpect(jsonPath("$.cliente.nome").value("Maria Silva"));
+                .andExpect(jsonPath("$.cliente.nome").value("Maria Silva"))
+                .andExpect(jsonPath("$.valorTotalGeral").value(550.00));
 
         mockMvc.perform(get("/api/v1/ordens-servico/protocolo/OS-2026-0002")
                         .accept(MediaType.APPLICATION_XML))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_XML))
-                .andExpect(content().string(containsString("<protocolo>OS-2026-0002</protocolo>")));
+                .andExpect(content().string(containsString("<protocolo>OS-2026-0002</protocolo>")))
+                .andExpect(content().string(containsString("<valorTotalGeral>550.00</valorTotalGeral>")));
+
+        mockMvc.perform(get("/api/v1/ordens-servico/os-2")
+                        .accept(MediaType.APPLICATION_XML))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_XML))
+                .andExpect(content().string(containsString("<valorTotalPecas>350.00</valorTotalPecas>")))
+                .andExpect(content().string(containsString("<valorTotalServicos>200.00</valorTotalServicos>")));
+    }
+
+    @Test
+    @DisplayName("Deve atualizar itens via PUT /{id}/itens e expor historico imutavel via GET /{id}/revisoes em JSON e XML")
+    void deveAtualizarItensEListarRevisoesEmJsonEXml() throws Exception {
+        OrdemServicoResposta resposta = construirRespostaExemplo("os-5", "OS-2026-0005", StatusOrdemServico.AGUARDANDO_APROVACAO);
+        when(ordemServicoService.atualizarItens(eq("os-5"), any())).thenReturn(resposta);
+        when(ordemServicoService.listarRevisoes("os-5")).thenReturn(resposta.historicoRevisoes());
+
+        String corpoItens = """
+                {
+                  "motivo": "Revisao com peca adicional",
+                  "autor": "Gestor",
+                  "itens": [
+                    {
+                      "codigo": "PEC-INV",
+                      "nome": "Modulo IGBT",
+                      "tipo": "PECA",
+                      "unidadeMedida": "UN",
+                      "quantidade": 1,
+                      "valorUnitario": 350.00,
+                      "desconto": 0.00
+                    },
+                    {
+                      "codigo": "SRV-01",
+                      "nome": "Mao de obra especializada",
+                      "tipo": "SERVICO",
+                      "unidadeMedida": "HR",
+                      "quantidade": 2,
+                      "valorUnitario": 100.00,
+                      "desconto": 0.00
+                    }
+                  ]
+                }
+                """;
+
+        mockMvc.perform(put("/api/v1/ordens-servico/os-5/itens")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .accept(MediaType.APPLICATION_JSON)
+                        .content(corpoItens))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.valorTotalPecas").value(350.00))
+                .andExpect(jsonPath("$.valorTotalServicos").value(200.00))
+                .andExpect(jsonPath("$.valorTotalGeral").value(550.00))
+                .andExpect(jsonPath("$.historicoRevisoes[0].versao").value(1));
+
+        mockMvc.perform(get("/api/v1/ordens-servico/os-5/revisoes")
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].versao").value(1))
+                .andExpect(jsonPath("$[0].valorTotalGeral").value(550.00));
+
+        mockMvc.perform(get("/api/v1/ordens-servico/os-5/revisoes")
+                        .accept(MediaType.APPLICATION_XML))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_XML))
+                .andExpect(content().string(containsString("<versao>1</versao>")))
+                .andExpect(content().string(containsString("<valorTotalGeral>550.00</valorTotalGeral>")));
     }
 
     @Test
@@ -139,6 +211,24 @@ class OrdemServicoControllerTest {
     private OrdemServicoResposta construirRespostaExemplo(String id, String protocolo, StatusOrdemServico status) {
         FichaServicoGeral ficha = new FichaServicoGeral(
                 List.of(new AtributoDinamico("potencia", "5.5", "kWp")), "Inspecao concluida");
+        ItemOrdemEmbutido peca = new ItemOrdemEmbutido(
+                "cat-1", null, "PEC-INV", "Modulo IGBT", TipoCatalogoItem.PECA,
+                "UN", BigDecimal.ONE, new BigDecimal("350.00"), BigDecimal.ZERO);
+        ItemOrdemEmbutido servico = new ItemOrdemEmbutido(
+                "cat-2", null, "SRV-01", "Mao de obra especializada", TipoCatalogoItem.SERVICO,
+                "HR", new BigDecimal("2"), new BigDecimal("100.00"), BigDecimal.ZERO);
+        List<ItemOrdemEmbutido> itens = List.of(peca, servico);
+        RevisaoOrcamento rev1 = new RevisaoOrcamento(
+                1,
+                Instant.now(),
+                "PortalWeb",
+                "ABERTURA",
+                status,
+                new BigDecimal("850.00"),
+                new BigDecimal("350.00"),
+                new BigDecimal("200.00"),
+                new BigDecimal("550.00"),
+                itens);
         return new OrdemServicoResposta(
                 id,
                 null,
@@ -149,12 +239,17 @@ class OrdemServicoControllerTest {
                 "Manutencao de inversor solar",
                 "Erro de isolamento na string 1",
                 "",
-                BigDecimal.valueOf(850),
+                new BigDecimal("850.00"),
+                new BigDecimal("350.00"),
+                new BigDecimal("200.00"),
+                new BigDecimal("550.00"),
                 new ClienteResumo("cli-1", null, "Maria Silva", "123.456.789-00", "(62) 9999-1111"),
                 new AtivoResumo("atv-1", null, "SERVICO_GERAL", "INV-01", "Fronius", "Primo"),
                 null,
                 ficha,
                 null,
+                itens,
+                List.of(rev1),
                 List.of(new EventoLinhaTempo(Instant.now(), "ABERTURA", null, status.name(), "Aberta", "PortalWeb")),
                 2,
                 Instant.now(),

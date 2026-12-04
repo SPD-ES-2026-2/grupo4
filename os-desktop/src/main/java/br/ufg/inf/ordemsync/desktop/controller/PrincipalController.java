@@ -1,7 +1,9 @@
 package br.ufg.inf.ordemsync.desktop.controller;
 
 import br.ufg.inf.ordemsync.desktop.servico.AtivoDesktopService;
+import br.ufg.inf.ordemsync.desktop.servico.CatalogoDesktopService;
 import br.ufg.inf.ordemsync.desktop.servico.ClienteDesktopService;
+import br.ufg.inf.ordemsync.desktop.servico.ExportadorOSService;
 import br.ufg.inf.ordemsync.desktop.servico.OrdemServicoDesktopService;
 import br.ufg.inf.ordemsync.desktop.servico.TecnicoDesktopService;
 import javafx.fxml.FXML;
@@ -40,6 +42,9 @@ public class PrincipalController {
     private Button btnOrdens;
 
     @FXML
+    private Button btnCatalogo;
+
+    @FXML
     private Button btnTecnicos;
 
     @FXML
@@ -49,6 +54,8 @@ public class PrincipalController {
     private AtivoDesktopService ativoService;
     private TecnicoDesktopService tecnicoService;
     private OrdemServicoDesktopService ordemServicoService;
+    private CatalogoDesktopService catalogoService;
+    private ExportadorOSService exportadorService;
 
     /**
      * Construtor padrao instanciado pelo {@code FXMLLoader}.
@@ -69,10 +76,33 @@ public class PrincipalController {
             AtivoDesktopService ativoService,
             TecnicoDesktopService tecnicoService,
             OrdemServicoDesktopService ordemServicoService) {
+        configurarServicos(
+                clienteService, ativoService, tecnicoService, ordemServicoService, null, new ExportadorOSService());
+    }
+
+    /**
+     * Injeta todos os servicos de dominio, incluindo catalogo de pecas/servicos e exportador JSON/XML.
+     *
+     * @param clienteService      servico de manutencao de clientes
+     * @param ativoService        servico de manutencao de ativos
+     * @param tecnicoService      servico de manutencao de tecnicos
+     * @param ordemServicoService servico de manutencao de ordens de servico, itens N:M e laudos 1:1
+     * @param catalogoService     servico de manutencao do catalogo de pecas e servicos
+     * @param exportadorService   servico de exportacao de OS em JSON e XML
+     */
+    public void configurarServicos(
+            ClienteDesktopService clienteService,
+            AtivoDesktopService ativoService,
+            TecnicoDesktopService tecnicoService,
+            OrdemServicoDesktopService ordemServicoService,
+            CatalogoDesktopService catalogoService,
+            ExportadorOSService exportadorService) {
         this.clienteService = clienteService;
         this.ativoService = ativoService;
         this.tecnicoService = tecnicoService;
         this.ordemServicoService = ordemServicoService;
+        this.catalogoService = catalogoService;
+        this.exportadorService = exportadorService != null ? exportadorService : new ExportadorOSService();
         atualizarContadorOutbox();
         if (ordemServicoService != null) {
             abrirOrdens();
@@ -137,10 +167,31 @@ public class PrincipalController {
             Node tela = carregador.load();
 
             OrdemServicoController controlador = carregador.getController();
-            controlador.configurar(ordemServicoService, this::atualizarContadorOutbox);
+            controlador.configurar(ordemServicoService, exportadorService, this::atualizarContadorOutbox);
             areaConteudo.getChildren().setAll(tela);
         } catch (IOException e) {
             exibirPainelInformativo("Erro ao carregar tela", "Nao foi possivel abrir o modulo de ordens de servico.");
+        }
+    }
+
+    /**
+     * Carrega a tela de cadastro e manutencao do catalogo de pecas e servicos.
+     */
+    @FXML
+    public void abrirCatalogo() {
+        marcarBotaoAtivo(btnCatalogo);
+        try {
+            URL url = Objects.requireNonNull(
+                    getClass().getResource("/br/ufg/inf/ordemsync/desktop/catalogo.fxml"),
+                    "Arquivo catalogo.fxml nao encontrado");
+            FXMLLoader carregador = new FXMLLoader(url);
+            Node tela = carregador.load();
+
+            CatalogoController controlador = carregador.getController();
+            controlador.configurar(catalogoService, this::atualizarContadorOutbox);
+            areaConteudo.getChildren().setAll(tela);
+        } catch (IOException e) {
+            exibirPainelInformativo("Erro ao carregar tela", "Nao foi possivel abrir o modulo de catalogo.");
         }
     }
 
@@ -189,7 +240,7 @@ public class PrincipalController {
     }
 
     private void marcarBotaoAtivo(Button ativo) {
-        List<Button> botoes = List.of(btnClientes, btnAtivos, btnOrdens, btnTecnicos, btnSincronizacao);
+        List<Button> botoes = List.of(btnClientes, btnAtivos, btnOrdens, btnCatalogo, btnTecnicos, btnSincronizacao);
         for (Button botao : botoes) {
             botao.getStyleClass().remove("nav-button-ativo");
         }

@@ -1,9 +1,11 @@
 package br.ufg.inf.ordemsync.api.controller;
 
 import br.ufg.inf.ordemsync.api.dto.AtualizarFichaTecnicaRequisicao;
+import br.ufg.inf.ordemsync.api.dto.AtualizarItensOSRequisicao;
 import br.ufg.inf.ordemsync.api.dto.AtualizarStatusOSRequisicao;
 import br.ufg.inf.ordemsync.api.dto.OrdemServicoRequisicao;
 import br.ufg.inf.ordemsync.api.dto.OrdemServicoResposta;
+import br.ufg.inf.ordemsync.api.modelo.RevisaoOrcamento;
 import br.ufg.inf.ordemsync.api.modelo.StatusOrdemServico;
 import br.ufg.inf.ordemsync.api.servico.OrdemServicoService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -196,6 +198,48 @@ public class OrdemServicoController {
             @PathVariable String id,
             @Valid @RequestBody AtualizarStatusOSRequisicao requisicao) {
         return ResponseEntity.ok(ordemServicoService.atualizarStatus(id, requisicao));
+    }
+
+    /**
+     * Atualiza a lista de itens N:M (pecas e servicos) do orcamento de uma ordem de servico,
+     * recalculando totais pre-computados e gravando um novo snapshot imutavel em {@code historicoRevisoes[]}.
+     *
+     * @param id         identificador da ordem no MongoDB
+     * @param requisicao lista de itens validada e metadados da revisao
+     * @return ordem de servico atualizada em JSON ou XML
+     */
+    @PutMapping(
+            value = "/{id}/itens",
+            consumes = {MediaType.APPLICATION_JSON_VALUE, MediaType.APPLICATION_XML_VALUE})
+    @Operation(summary = "Atualizar itens e orcamento da OS",
+            description = "Substitui itens N:M embutidos, recalcula valorTotalPecas/Servicos/Geral e grava novo snapshot imutavel.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Itens atualizados e revisao gravada"),
+            @ApiResponse(responseCode = "400", description = "Dados de itens invalidos"),
+            @ApiResponse(responseCode = "404", description = "Ordem de servico nao encontrada")
+    })
+    public ResponseEntity<OrdemServicoResposta> atualizarItens(
+            @PathVariable String id,
+            @Valid @RequestBody AtualizarItensOSRequisicao requisicao) {
+        return ResponseEntity.ok(ordemServicoService.atualizarItens(id, requisicao));
+    }
+
+    /**
+     * Retorna o historico imutavel de revisoes de orcamento ({@code v1}, {@code v2}, {@code v3}...)
+     * de uma ordem de servico em JSON ou XML conforme o cabecalho {@code Accept}.
+     *
+     * @param id identificador da ordem no MongoDB
+     * @return lista ordenada de snapshots imutaveis
+     */
+    @GetMapping("/{id}/revisoes")
+    @Operation(summary = "Listar historico de revisoes de orcamento",
+            description = "Retorna os snapshots imutaveis (v1, v2, v3...) de orcamento da OS em JSON ou XML.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Historico de revisoes retornado com sucesso"),
+            @ApiResponse(responseCode = "404", description = "Ordem de servico nao encontrada")
+    })
+    public ResponseEntity<List<RevisaoOrcamento>> listarRevisoes(@PathVariable String id) {
+        return ResponseEntity.ok(ordemServicoService.listarRevisoes(id));
     }
 
     /**

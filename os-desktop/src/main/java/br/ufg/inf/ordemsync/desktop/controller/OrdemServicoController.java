@@ -1,12 +1,17 @@
 package br.ufg.inf.ordemsync.desktop.controller;
 
+import br.ufg.inf.ordemsync.desktop.servico.ExportadorOSService;
 import br.ufg.inf.ordemsync.desktop.servico.OrdemServicoDesktopService;
 import br.ufg.inf.ordemsync.orm.Ativo;
+import br.ufg.inf.ordemsync.orm.CatalogoItem;
 import br.ufg.inf.ordemsync.orm.Cliente;
+import br.ufg.inf.ordemsync.orm.ItemOrdemServico;
+import br.ufg.inf.ordemsync.orm.LaudoTecnico;
 import br.ufg.inf.ordemsync.orm.OrdemServico;
 import br.ufg.inf.ordemsync.orm.PrioridadeOS;
 import br.ufg.inf.ordemsync.orm.StatusOrdemServico;
 import br.ufg.inf.ordemsync.orm.Tecnico;
+import br.ufg.inf.ordemsync.orm.TipoCatalogoItem;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
@@ -23,12 +28,18 @@ import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
+import javafx.stage.FileChooser;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
+import javafx.stage.Window;
 import javafx.util.StringConverter;
 
+import java.io.File;
 import java.io.IOException;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.net.URL;
+import java.text.NumberFormat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -36,10 +47,13 @@ import java.util.Objects;
 
 /**
  * Controlador JavaFX da tela principal de Ordens de Servico no modo offline-first,
- * oferecendo listagem filtravel por status e protocolo, formulario de criacao/edicao
- * com validacao de maquina de estados e acesso ao modal de {@link br.ufg.inf.ordemsync.orm.LaudoTecnico} 1:1.
+ * oferecendo listagem filtravel, gestao de itens N:M com totalizacao em tempo real,
+ * exportacao completa em JSON e XML via {@link FileChooser}, formulario de criacao/edicao
+ * com maquina de estados e acesso ao modal de {@link LaudoTecnico} 1:1.
  */
 public class OrdemServicoController {
+
+    private static final NumberFormat FORMATO_BRL = NumberFormat.getCurrencyInstance(Locale.of("pt", "BR"));
 
     @FXML
     private ComboBox<StatusOrdemServico> comboFiltroStatus;
@@ -63,7 +77,70 @@ public class OrdemServicoController {
     private TableColumn<OrdemServico, String> colunaPrioridade;
 
     @FXML
+    private TableColumn<OrdemServico, String> colunaValorTotal;
+
+    @FXML
     private TableColumn<OrdemServico, StatusOrdemServico> colunaStatus;
+
+    @FXML
+    private Button btnExportarJson;
+
+    @FXML
+    private Button btnExportarXml;
+
+    @FXML
+    private ComboBox<CatalogoItem> comboCatalogoItem;
+
+    @FXML
+    private TextField campoItemQuantidade;
+
+    @FXML
+    private TextField campoItemValorUnitario;
+
+    @FXML
+    private TextField campoItemDesconto;
+
+    @FXML
+    private Label rotuloPreviaSubtotal;
+
+    @FXML
+    private Button btnAdicionarItem;
+
+    @FXML
+    private Button btnRemoverItem;
+
+    @FXML
+    private TableView<ItemOrdemServico> tabelaItens;
+
+    @FXML
+    private TableColumn<ItemOrdemServico, String> colunaItemCodigo;
+
+    @FXML
+    private TableColumn<ItemOrdemServico, String> colunaItemNome;
+
+    @FXML
+    private TableColumn<ItemOrdemServico, String> colunaItemTipo;
+
+    @FXML
+    private TableColumn<ItemOrdemServico, String> colunaItemQtd;
+
+    @FXML
+    private TableColumn<ItemOrdemServico, String> colunaItemUnitario;
+
+    @FXML
+    private TableColumn<ItemOrdemServico, String> colunaItemDesconto;
+
+    @FXML
+    private TableColumn<ItemOrdemServico, String> colunaItemSubtotal;
+
+    @FXML
+    private Label rotuloTotalPecas;
+
+    @FXML
+    private Label rotuloTotalServicos;
+
+    @FXML
+    private Label rotuloTotalGeral;
 
     @FXML
     private Label rotuloProtocolo;
@@ -105,11 +182,14 @@ public class OrdemServicoController {
     private Label rotuloFeedback;
 
     private final ObservableList<OrdemServico> itensTabela = FXCollections.observableArrayList();
+    private final ObservableList<ItemOrdemServico> itensOrcamento = FXCollections.observableArrayList();
+    private final ObservableList<CatalogoItem> catalogoDisponivel = FXCollections.observableArrayList();
     private final ObservableList<Cliente> clientesDisponiveis = FXCollections.observableArrayList();
     private final ObservableList<Ativo> ativosDoCliente = FXCollections.observableArrayList();
     private final ObservableList<Tecnico> tecnicosDisponiveis = FXCollections.observableArrayList();
 
     private OrdemServicoDesktopService ordemService;
+    private ExportadorOSService exportadorService;
     private Runnable aoAlterarDados;
     private OrdemServico ordemSelecionada;
 
@@ -120,66 +200,15 @@ public class OrdemServicoController {
     }
 
     /**
-     * Inicializa colunas da tabela, badges de status, conversores de combos e filtros apos o FXML.
+     * Inicializa colunas das tabelas de OS e itens N:M, badges de status, conversores e listeners em tempo real.
      */
     @FXML
     public void initialize() {
-        colunaProtocolo.setCellValueFactory(
-                celula -> new SimpleStringProperty(celula.getValue().getProtocolo()));
-        colunaCliente.setCellValueFactory(celula -> {
-            Cliente cliente = celula.getValue().getCliente();
-            return new SimpleStringProperty(cliente != null ? cliente.getNome() : "-");
-        });
-        colunaAtivo.setCellValueFactory(celula -> {
-            Ativo ativo = celula.getValue().getAtivo();
-            String texto = ativo != null ? ativo.getMarca() + " " + ativo.getModelo() : "-";
-            return new SimpleStringProperty(texto);
-        });
-        colunaPrioridade.setCellValueFactory(celula -> {
-            PrioridadeOS prioridade = celula.getValue().getPrioridade();
-            return new SimpleStringProperty(prioridade != null ? prioridade.getDescricao() : "-");
-        });
-        colunaStatus.setCellValueFactory(
-                celula -> new SimpleObjectProperty<>(celula.getValue().getStatus()));
-        colunaStatus.setCellFactory(coluna -> new TableCell<>() {
-            @Override
-            protected void updateItem(StatusOrdemServico status, boolean vazio) {
-                super.updateItem(status, vazio);
-                if (vazio || status == null) {
-                    setGraphic(null);
-                    setText(null);
-                    return;
-                }
-                Label badge = new Label(status.getDescricao());
-                badge.getStyleClass().add(obterClasseCssStatus(status));
-                setGraphic(badge);
-                setText(null);
-            }
-        });
-
-        tabelaOrdens.setItems(itensTabela);
-        tabelaOrdens.getSelectionModel().selectedItemProperty().addListener(
-                (obs, anterior, atual) -> preencherFormulario(atual));
-
-        List<StatusOrdemServico> opcoesFiltro = new ArrayList<>();
-        opcoesFiltro.add(null);
-        opcoesFiltro.addAll(List.of(StatusOrdemServico.values()));
-        comboFiltroStatus.setItems(FXCollections.observableArrayList(opcoesFiltro));
-        comboFiltroStatus.setConverter(new StringConverter<>() {
-            @Override
-            public String toString(StatusOrdemServico status) {
-                return status == null ? "Todos os status" : status.getDescricao();
-            }
-
-            @Override
-            public StatusOrdemServico fromString(String s) {
-                return null;
-            }
-        });
-        comboFiltroStatus.valueProperty().addListener((obs, ant, atual) -> recarregarTabela());
-        campoBuscaProtocolo.textProperty().addListener((obs, ant, atual) -> recarregarTabela());
-
+        configurarTabelaOrdens();
+        configurarTabelaItens();
+        configurarFiltros();
         configurarConversoresFormulario();
+        configurarListenersOrcamento();
 
         comboCliente.valueProperty().addListener((obs, anterior, atual) -> {
             if (ordemService != null && atual != null && atual.getId() != null) {
@@ -189,22 +218,36 @@ public class OrdemServicoController {
             }
         });
 
-        btnLaudo.setDisable(true);
-        btnExcluir.setDisable(true);
+        definirControlesOrdemSelecionada(false);
     }
 
     /**
-     * Injeta o servico de ordens de servico e o callback de atualizacao do contador do outbox.
+     * Injeta os servicos de ordens de servico e exportacao JSON/XML, alem do callback do outbox.
+     *
+     * @param ordemService      servico transacional de ordens de servico
+     * @param exportadorService servico de exportacao JSON e XML
+     * @param aoAlterarDados    callback disparado apos gravacoes no outbox
+     */
+    public void configurar(
+            OrdemServicoDesktopService ordemService,
+            ExportadorOSService exportadorService,
+            Runnable aoAlterarDados) {
+        this.ordemService = ordemService;
+        this.exportadorService = exportadorService != null ? exportadorService : new ExportadorOSService();
+        this.aoAlterarDados = aoAlterarDados;
+        recarregarReferencias();
+        recarregarTabela();
+        novaOrdem();
+    }
+
+    /**
+     * Sobrecarga de compatibilidade inicializando um {@link ExportadorOSService} padrao.
      *
      * @param ordemService   servico transacional de ordens de servico
      * @param aoAlterarDados callback disparado apos gravacoes no outbox
      */
     public void configurar(OrdemServicoDesktopService ordemService, Runnable aoAlterarDados) {
-        this.ordemService = ordemService;
-        this.aoAlterarDados = aoAlterarDados;
-        recarregarReferencias();
-        recarregarTabela();
-        novaOrdem();
+        configurar(ordemService, new ExportadorOSService(), aoAlterarDados);
     }
 
     /**
@@ -214,6 +257,9 @@ public class OrdemServicoController {
     public void novaOrdem() {
         ordemSelecionada = null;
         tabelaOrdens.getSelectionModel().clearSelection();
+        itensOrcamento.clear();
+        atualizarResumoTotaisOrcamento();
+
         rotuloProtocolo.setText("Gerado automaticamente (OS-2026-NNNN)");
         comboCliente.getSelectionModel().clearSelection();
         ativosDoCliente.clear();
@@ -226,8 +272,7 @@ public class OrdemServicoController {
         campoProblemaRelatado.clear();
         campoValorEstimado.setText("0.00");
         campoObservacoes.clear();
-        btnLaudo.setDisable(true);
-        btnExcluir.setDisable(true);
+        definirControlesOrdemSelecionada(false);
         limparFeedback();
     }
 
@@ -237,7 +282,7 @@ public class OrdemServicoController {
     @FXML
     public void salvarOrdem() {
         try {
-            Double valorEstimado = interpretarValorMonetario(campoValorEstimado.getText());
+            Double valorEstimado = interpretarValorMonetario(campoValorEstimado.getText(), "valor estimado");
             if (ordemSelecionada == null) {
                 OrdemServico nova = new OrdemServico(
                         comboCliente.getValue(),
@@ -273,6 +318,79 @@ public class OrdemServicoController {
         } catch (RuntimeException e) {
             exibirErro(e.getMessage());
         }
+    }
+
+    /**
+     * Adiciona um item do catalogo a ordem selecionada (N:M), recalculando os totais em tempo real.
+     */
+    @FXML
+    public void adicionarItemOrcamento() {
+        if (ordemSelecionada == null || ordemSelecionada.getId() == null) {
+            exibirErro("Salve ou selecione uma ordem de servico antes de incluir itens de orcamento.");
+            return;
+        }
+        CatalogoItem itemCatalogo = comboCatalogoItem.getValue();
+        if (itemCatalogo == null || itemCatalogo.getId() == null) {
+            exibirErro("Selecione uma peca ou servico do catalogo.");
+            return;
+        }
+        try {
+            double qtd = interpretarValorMonetario(campoItemQuantidade.getText(), "quantidade");
+            double unitario = interpretarValorMonetario(campoItemValorUnitario.getText(), "valor unitario");
+            double desconto = interpretarValorMonetario(campoItemDesconto.getText(), "desconto");
+
+            Integer idOs = ordemSelecionada.getId();
+            ordemService.adicionarItem(idOs, itemCatalogo.getId(), qtd, unitario, desconto);
+            recarregarTabela();
+            notificarAlteracao();
+            selecionarOrdemNaTabela(idOs);
+            campoItemQuantidade.setText("1");
+            campoItemDesconto.setText("0.00");
+            atualizarPreviaSubtotal();
+            exibirSucesso("Item " + itemCatalogo.getCodigo() + " adicionado e total da OS recalculado.");
+        } catch (RuntimeException e) {
+            exibirErro(e.getMessage());
+        }
+    }
+
+    /**
+     * Remove o item de orcamento selecionado na tabela N:M e recalcula o total da OS em tempo real.
+     */
+    @FXML
+    public void removerItemOrcamento() {
+        ItemOrdemServico selecionado = tabelaItens.getSelectionModel().getSelectedItem();
+        if (selecionado == null || selecionado.getId() == null) {
+            exibirErro("Selecione um item na tabela de orcamento para remover.");
+            return;
+        }
+        try {
+            Integer idOs = ordemSelecionada != null ? ordemSelecionada.getId() : null;
+            ordemService.removerItem(selecionado.getId());
+            recarregarTabela();
+            notificarAlteracao();
+            if (idOs != null) {
+                selecionarOrdemNaTabela(idOs);
+            }
+            exibirSucesso("Item removido do orcamento e valor total atualizado.");
+        } catch (RuntimeException e) {
+            exibirErro(e.getMessage());
+        }
+    }
+
+    /**
+     * Exporta a ordem de servico selecionada (com laudo e itens N:M) para arquivo JSON via {@link FileChooser}.
+     */
+    @FXML
+    public void exportarJson() {
+        exportarArquivo(false);
+    }
+
+    /**
+     * Exporta a ordem de servico selecionada (com laudo e itens N:M) para arquivo XML via {@link FileChooser}.
+     */
+    @FXML
+    public void exportarXml() {
+        exportarArquivo(true);
     }
 
     /**
@@ -339,6 +457,141 @@ public class OrdemServicoController {
         }
     }
 
+    private void exportarArquivo(boolean formatoXml) {
+        if (ordemSelecionada == null || ordemSelecionada.getId() == null) {
+            exibirErro("Selecione uma ordem de servico antes de exportar.");
+            return;
+        }
+        FileChooser seletor = new FileChooser();
+        String extensao = formatoXml ? ".xml" : ".json";
+        seletor.setTitle(formatoXml ? "Exportar Ordem de Servico em XML" : "Exportar Ordem de Servico em JSON");
+        seletor.setInitialFileName(ordemSelecionada.getProtocolo() + extensao);
+        seletor.getExtensionFilters().add(formatoXml
+                ? new FileChooser.ExtensionFilter("Arquivos XML (*.xml)", "*.xml")
+                : new FileChooser.ExtensionFilter("Arquivos JSON (*.json)", "*.json"));
+
+        Window janela = tabelaOrdens.getScene() != null ? tabelaOrdens.getScene().getWindow() : null;
+        File destino = seletor.showSaveDialog(janela);
+        if (destino == null) {
+            return;
+        }
+        try {
+            OrdemServico atualizada = ordemService.buscarPorId(ordemSelecionada.getId()).orElse(ordemSelecionada);
+            LaudoTecnico laudo = ordemService.buscarLaudoPorOrdemId(atualizada.getId()).orElse(null);
+            List<ItemOrdemServico> itens = ordemService.listarItensPorOrdemId(atualizada.getId());
+            if (formatoXml) {
+                exportadorService.exportarParaXml(atualizada, laudo, itens, destino.toPath());
+            } else {
+                exportadorService.exportarParaJson(atualizada, laudo, itens, destino.toPath());
+            }
+            exibirSucesso("OS " + atualizada.getProtocolo() + " exportada com sucesso para " + destino.getName() + ".");
+        } catch (RuntimeException e) {
+            exibirErro("Falha ao exportar ordem de servico: " + e.getMessage());
+        }
+    }
+
+    private void configurarTabelaOrdens() {
+        colunaProtocolo.setCellValueFactory(
+                celula -> new SimpleStringProperty(celula.getValue().getProtocolo()));
+        colunaCliente.setCellValueFactory(celula -> {
+            Cliente cliente = celula.getValue().getCliente();
+            return new SimpleStringProperty(cliente != null ? cliente.getNome() : "-");
+        });
+        colunaAtivo.setCellValueFactory(celula -> {
+            Ativo ativo = celula.getValue().getAtivo();
+            String texto = ativo != null ? ativo.getMarca() + " " + ativo.getModelo() : "-";
+            return new SimpleStringProperty(texto);
+        });
+        colunaPrioridade.setCellValueFactory(celula -> {
+            PrioridadeOS prioridade = celula.getValue().getPrioridade();
+            return new SimpleStringProperty(prioridade != null ? prioridade.getDescricao() : "-");
+        });
+        colunaValorTotal.setCellValueFactory(celula -> {
+            Double total = celula.getValue().getValorTotal();
+            double valorExibido = (total != null && total > 0.0)
+                    ? total
+                    : (celula.getValue().getValorEstimado() != null ? celula.getValue().getValorEstimado() : 0.0);
+            return new SimpleStringProperty(FORMATO_BRL.format(valorExibido));
+        });
+        colunaStatus.setCellValueFactory(
+                celula -> new SimpleObjectProperty<>(celula.getValue().getStatus()));
+        colunaStatus.setCellFactory(coluna -> new TableCell<>() {
+            @Override
+            protected void updateItem(StatusOrdemServico status, boolean vazio) {
+                super.updateItem(status, vazio);
+                if (vazio || status == null) {
+                    setGraphic(null);
+                    setText(null);
+                    return;
+                }
+                Label badge = new Label(status.getDescricao());
+                badge.getStyleClass().add(obterClasseCssStatus(status));
+                setGraphic(badge);
+                setText(null);
+            }
+        });
+
+        tabelaOrdens.setItems(itensTabela);
+        tabelaOrdens.getSelectionModel().selectedItemProperty().addListener(
+                (obs, anterior, atual) -> preencherFormulario(atual));
+    }
+
+    private void configurarTabelaItens() {
+        colunaItemCodigo.setCellValueFactory(c -> {
+            CatalogoItem cat = c.getValue().getCatalogoItem();
+            return new SimpleStringProperty(cat != null ? cat.getCodigo() : "-");
+        });
+        colunaItemNome.setCellValueFactory(c -> {
+            CatalogoItem cat = c.getValue().getCatalogoItem();
+            return new SimpleStringProperty(cat != null ? cat.getNome() : "-");
+        });
+        colunaItemTipo.setCellValueFactory(c -> {
+            CatalogoItem cat = c.getValue().getCatalogoItem();
+            return new SimpleStringProperty(
+                    cat != null && cat.getTipo() != null ? cat.getTipo().getDescricao() : "-");
+        });
+        colunaItemQtd.setCellValueFactory(c -> {
+            Double qtd = c.getValue().getQuantidade();
+            return new SimpleStringProperty(qtd != null ? String.format(Locale.ROOT, "%.2f", qtd) : "0");
+        });
+        colunaItemUnitario.setCellValueFactory(c -> {
+            Double unit = c.getValue().getValorUnitario();
+            return new SimpleStringProperty(FORMATO_BRL.format(unit != null ? unit : 0.0));
+        });
+        colunaItemDesconto.setCellValueFactory(c -> {
+            Double desc = c.getValue().getDesconto();
+            return new SimpleStringProperty(FORMATO_BRL.format(desc != null ? desc : 0.0));
+        });
+        colunaItemSubtotal.setCellValueFactory(c -> {
+            Double sub = c.getValue().getSubtotal();
+            return new SimpleStringProperty(FORMATO_BRL.format(sub != null ? sub : 0.0));
+        });
+
+        tabelaItens.setItems(itensOrcamento);
+        tabelaItens.getSelectionModel().selectedItemProperty().addListener(
+                (obs, ant, atual) -> btnRemoverItem.setDisable(atual == null));
+    }
+
+    private void configurarFiltros() {
+        List<StatusOrdemServico> opcoesFiltro = new ArrayList<>();
+        opcoesFiltro.add(null);
+        opcoesFiltro.addAll(List.of(StatusOrdemServico.values()));
+        comboFiltroStatus.setItems(FXCollections.observableArrayList(opcoesFiltro));
+        comboFiltroStatus.setConverter(new StringConverter<>() {
+            @Override
+            public String toString(StatusOrdemServico status) {
+                return status == null ? "Todos os status" : status.getDescricao();
+            }
+
+            @Override
+            public StatusOrdemServico fromString(String s) {
+                return null;
+            }
+        });
+        comboFiltroStatus.valueProperty().addListener((obs, ant, atual) -> recarregarTabela());
+        campoBuscaProtocolo.textProperty().addListener((obs, ant, atual) -> recarregarTabela());
+    }
+
     private void configurarConversoresFormulario() {
         comboCliente.setItems(clientesDisponiveis);
         comboCliente.setConverter(new StringConverter<>() {
@@ -403,6 +656,80 @@ public class OrdemServicoController {
                 return null;
             }
         });
+
+        comboCatalogoItem.setItems(catalogoDisponivel);
+        comboCatalogoItem.setConverter(new StringConverter<>() {
+            @Override
+            public String toString(CatalogoItem item) {
+                if (item == null) {
+                    return "";
+                }
+                String tipo = item.getTipo() != null ? item.getTipo().getDescricao() : "";
+                return item.getCodigo() + " - " + item.getNome() + " [" + tipo + " | "
+                        + FORMATO_BRL.format(item.getValorUnitarioPadrao() != null ? item.getValorUnitarioPadrao() : 0.0)
+                        + "]";
+            }
+
+            @Override
+            public CatalogoItem fromString(String s) {
+                return null;
+            }
+        });
+    }
+
+    private void configurarListenersOrcamento() {
+        comboCatalogoItem.valueProperty().addListener((obs, anterior, atual) -> {
+            if (atual != null && atual.getValorUnitarioPadrao() != null) {
+                campoItemValorUnitario.setText(String.format(Locale.ROOT, "%.2f", atual.getValorUnitarioPadrao()));
+            }
+            atualizarPreviaSubtotal();
+        });
+        campoItemQuantidade.textProperty().addListener((obs, ant, atual) -> atualizarPreviaSubtotal());
+        campoItemValorUnitario.textProperty().addListener((obs, ant, atual) -> atualizarPreviaSubtotal());
+        campoItemDesconto.textProperty().addListener((obs, ant, atual) -> atualizarPreviaSubtotal());
+    }
+
+    private void atualizarPreviaSubtotal() {
+        try {
+            double qtd = interpretarValorSilencioso(campoItemQuantidade.getText());
+            double unit = interpretarValorSilencioso(campoItemValorUnitario.getText());
+            double desc = interpretarValorSilencioso(campoItemDesconto.getText());
+            BigDecimal sub = BigDecimal.valueOf(qtd)
+                    .multiply(BigDecimal.valueOf(unit))
+                    .subtract(BigDecimal.valueOf(desc));
+            if (sub.compareTo(BigDecimal.ZERO) < 0) {
+                sub = BigDecimal.ZERO;
+            }
+            rotuloPreviaSubtotal.setText(FORMATO_BRL.format(sub.setScale(2, RoundingMode.HALF_UP).doubleValue()));
+        } catch (RuntimeException ignored) {
+            rotuloPreviaSubtotal.setText("R$ 0,00");
+        }
+    }
+
+    private void atualizarResumoTotaisOrcamento() {
+        BigDecimal totalPecas = BigDecimal.ZERO;
+        BigDecimal totalServicos = BigDecimal.ZERO;
+        for (ItemOrdemServico item : itensOrcamento) {
+            BigDecimal sub = BigDecimal.valueOf(item.getSubtotal() != null ? item.getSubtotal() : 0.0);
+            if (item.getCatalogoItem() != null && item.getCatalogoItem().getTipo() == TipoCatalogoItem.SERVICO) {
+                totalServicos = totalServicos.add(sub);
+            } else {
+                totalPecas = totalPecas.add(sub);
+            }
+        }
+        BigDecimal totalGeral = totalPecas.add(totalServicos);
+        rotuloTotalPecas.setText("Pecas: " + FORMATO_BRL.format(totalPecas.doubleValue()));
+        rotuloTotalServicos.setText("Servicos: " + FORMATO_BRL.format(totalServicos.doubleValue()));
+        rotuloTotalGeral.setText("Total OS: " + FORMATO_BRL.format(totalGeral.doubleValue()));
+    }
+
+    private void definirControlesOrdemSelecionada(boolean habilitado) {
+        btnLaudo.setDisable(!habilitado);
+        btnExcluir.setDisable(!habilitado);
+        btnExportarJson.setDisable(!habilitado);
+        btnExportarXml.setDisable(!habilitado);
+        btnAdicionarItem.setDisable(!habilitado);
+        btnRemoverItem.setDisable(true);
     }
 
     private void recarregarReferencias() {
@@ -414,6 +741,7 @@ public class OrdemServicoController {
         tecnicosComVazio.add(null);
         tecnicosComVazio.addAll(ordemService.listarTecnicosAtivos());
         tecnicosDisponiveis.setAll(tecnicosComVazio);
+        catalogoDisponivel.setAll(ordemService.listarCatalogoDisponivel());
     }
 
     private void recarregarTabela() {
@@ -428,8 +756,9 @@ public class OrdemServicoController {
     private void preencherFormulario(OrdemServico ordem) {
         ordemSelecionada = ordem;
         if (ordem == null) {
-            btnLaudo.setDisable(true);
-            btnExcluir.setDisable(true);
+            itensOrcamento.clear();
+            atualizarResumoTotaisOrcamento();
+            definirControlesOrdemSelecionada(false);
             return;
         }
         rotuloProtocolo.setText(ordem.getProtocolo());
@@ -451,10 +780,12 @@ public class OrdemServicoController {
         campoValorEstimado.setText(String.format(Locale.ROOT, "%.2f", valor));
         campoObservacoes.setText(ordem.getObservacoes() != null ? ordem.getObservacoes() : "");
 
+        itensOrcamento.setAll(ordemService.listarItensPorOrdemId(ordem.getId()));
+        atualizarResumoTotaisOrcamento();
+
         boolean temLaudo = ordemService.buscarLaudoPorOrdemId(ordem.getId()).isPresent();
         btnLaudo.setText(temLaudo ? "Editar Laudo 1:1" : "Emitir Laudo 1:1");
-        btnLaudo.setDisable(false);
-        btnExcluir.setDisable(false);
+        definirControlesOrdemSelecionada(true);
         limparFeedback();
     }
 
@@ -512,7 +843,7 @@ public class OrdemServicoController {
         comboTecnico.setValue(alvo);
     }
 
-    private Double interpretarValorMonetario(String texto) {
+    private Double interpretarValorMonetario(String texto, String nomeCampo) {
         if (texto == null || texto.isBlank()) {
             return 0.0;
         }
@@ -520,8 +851,16 @@ public class OrdemServicoController {
         try {
             return Double.parseDouble(normalizado);
         } catch (NumberFormatException e) {
-            throw new IllegalArgumentException("Informe um valor estimado numerico valido (ex.: 250.00).");
+            throw new IllegalArgumentException("Informe um " + nomeCampo + " numerico valido (ex.: 250.00).");
         }
+    }
+
+    private double interpretarValorSilencioso(String texto) {
+        if (texto == null || texto.isBlank()) {
+            return 0.0;
+        }
+        String normalizado = texto.trim().replace("R$", "").replace(" ", "").replace(",", ".");
+        return Double.parseDouble(normalizado);
     }
 
     private String obterClasseCssStatus(StatusOrdemServico status) {

@@ -39,6 +39,7 @@ public class MonitorOutboxService implements AutoCloseable {
     private final SincronizadorCliente sincronizadorCliente;
     private final SincronizadorAtivo sincronizadorAtivo;
     private final SincronizadorTecnico sincronizadorTecnico;
+    private final SincronizadorCatalogo sincronizadorCatalogo;
     private final int limiteTentativas;
     private ScheduledExecutorService agendador;
 
@@ -91,12 +92,45 @@ public class MonitorOutboxService implements AutoCloseable {
             SincronizadorAtivo sincronizadorAtivo,
             SincronizadorTecnico sincronizadorTecnico,
             int limiteTentativas) {
+        this(
+                outboxRepositorio,
+                mapeamentoRepositorio,
+                publicador,
+                sincronizadorCliente,
+                sincronizadorAtivo,
+                sincronizadorTecnico,
+                null,
+                limiteTentativas);
+    }
+
+    /**
+     * Inicializa o monitor completo orquestrando clientes, ativos, tecnicos, catalogo e ordens de servico.
+     *
+     * @param outboxRepositorio     repositorio SQLite de eventos outbox
+     * @param mapeamentoRepositorio repositorio SQLite de correlacao de IDs
+     * @param publicador            publicador Redis
+     * @param sincronizadorCliente  sincronizador opcional de clientes
+     * @param sincronizadorAtivo    sincronizador opcional de ativos
+     * @param sincronizadorTecnico  sincronizador opcional de tecnicos
+     * @param sincronizadorCatalogo sincronizador opcional do catalogo de pecas e servicos
+     * @param limiteTentativas      limite de tentativas de retry por evento
+     */
+    public MonitorOutboxService(
+            OutboxRepositorio outboxRepositorio,
+            MapeamentoIdRepositorio mapeamentoRepositorio,
+            PublicadorEventos publicador,
+            SincronizadorCliente sincronizadorCliente,
+            SincronizadorAtivo sincronizadorAtivo,
+            SincronizadorTecnico sincronizadorTecnico,
+            SincronizadorCatalogo sincronizadorCatalogo,
+            int limiteTentativas) {
         this.outboxRepositorio = outboxRepositorio;
         this.mapeamentoRepositorio = mapeamentoRepositorio;
         this.publicador = publicador;
         this.sincronizadorCliente = sincronizadorCliente;
         this.sincronizadorAtivo = sincronizadorAtivo;
         this.sincronizadorTecnico = sincronizadorTecnico;
+        this.sincronizadorCatalogo = sincronizadorCatalogo;
         this.limiteTentativas = Math.max(1, limiteTentativas);
     }
 
@@ -140,6 +174,9 @@ public class MonitorOutboxService implements AutoCloseable {
         }
         if (sincronizadorTecnico != null) {
             totalPublicados += sincronizadorTecnico.processarOutboxPendentes();
+        }
+        if (sincronizadorCatalogo != null) {
+            totalPublicados += sincronizadorCatalogo.processarOutboxPendentes();
         }
 
         List<EventoOutbox> pendentes = outboxRepositorio.listarPendentes();
@@ -202,6 +239,16 @@ public class MonitorOutboxService implements AutoCloseable {
                             SincronizadorTecnico.ENTIDADE_TECNICO, canonico.getTecnicoIdSql())
                     .map(MapeamentoId::getIdMongo)
                     .ifPresent(canonico::setTecnicoIdMongo);
+        }
+        if (canonico.getItens() != null) {
+            for (OrdemServicoCanonica.ItemOrdemCanonico item : canonico.getItens()) {
+                if (item != null && item.getCatalogoItemIdSql() != null) {
+                    mapeamentoRepositorio.buscarPorEntidadeEIdSql(
+                                    SincronizadorCatalogo.ENTIDADE_CATALOGO, item.getCatalogoItemIdSql())
+                            .map(MapeamentoId::getIdMongo)
+                            .ifPresent(item::setCatalogoItemIdMongo);
+                }
+            }
         }
     }
 

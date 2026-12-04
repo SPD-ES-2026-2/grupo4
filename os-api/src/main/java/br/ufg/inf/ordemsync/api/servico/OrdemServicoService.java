@@ -1,6 +1,7 @@
 package br.ufg.inf.ordemsync.api.servico;
 
 import br.ufg.inf.ordemsync.api.dto.AtualizarFichaTecnicaRequisicao;
+import br.ufg.inf.ordemsync.api.dto.AtualizarItensOSRequisicao;
 import br.ufg.inf.ordemsync.api.dto.AtualizarStatusOSRequisicao;
 import br.ufg.inf.ordemsync.api.dto.OrdemServicoRequisicao;
 import br.ufg.inf.ordemsync.api.dto.OrdemServicoResposta;
@@ -8,26 +9,32 @@ import br.ufg.inf.ordemsync.api.excecao.ConflitoNegocioException;
 import br.ufg.inf.ordemsync.api.excecao.RecursoNaoEncontradoException;
 import br.ufg.inf.ordemsync.api.modelo.AtivoDocumento;
 import br.ufg.inf.ordemsync.api.modelo.AtivoResumo;
+import br.ufg.inf.ordemsync.api.modelo.CatalogoItemDocumento;
 import br.ufg.inf.ordemsync.api.modelo.ClienteDocumento;
 import br.ufg.inf.ordemsync.api.modelo.ClienteResumo;
 import br.ufg.inf.ordemsync.api.modelo.EventoLinhaTempo;
 import br.ufg.inf.ordemsync.api.modelo.FichaTecnicaBase;
+import br.ufg.inf.ordemsync.api.modelo.ItemOrdemEmbutido;
 import br.ufg.inf.ordemsync.api.modelo.LaudoTecnicoEmbutido;
 import br.ufg.inf.ordemsync.api.modelo.MigradorSchemaOS;
 import br.ufg.inf.ordemsync.api.modelo.OrdemServicoDocumento;
 import br.ufg.inf.ordemsync.api.modelo.PrioridadeOS;
+import br.ufg.inf.ordemsync.api.modelo.RevisaoOrcamento;
 import br.ufg.inf.ordemsync.api.modelo.StatusOrdemServico;
 import br.ufg.inf.ordemsync.api.modelo.TecnicoDocumento;
 import br.ufg.inf.ordemsync.api.modelo.TecnicoResumo;
 import br.ufg.inf.ordemsync.api.repositorio.AtivoMongoRepository;
+import br.ufg.inf.ordemsync.api.repositorio.CatalogoItemMongoRepository;
 import br.ufg.inf.ordemsync.api.repositorio.ClienteMongoRepository;
 import br.ufg.inf.ordemsync.api.repositorio.OrdemServicoMongoRepository;
 import br.ufg.inf.ordemsync.api.repositorio.TecnicoMongoRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.Year;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -44,10 +51,12 @@ public class OrdemServicoService {
     private final ClienteMongoRepository clienteRepositorio;
     private final AtivoMongoRepository ativoRepositorio;
     private final TecnicoMongoRepository tecnicoRepositorio;
+    private final CatalogoItemMongoRepository catalogoRepositorio;
     private final MigradorSchemaOS migradorSchemaOS;
+    private final RevisaoOrcamentoService revisaoOrcamentoService;
 
     /**
-     * Inicializa o servico de ordens de servico com os repositorios MongoDB e o migrador de schema.
+     * Construtor de compatibilidade inicializando o servico de revisoes internamente.
      *
      * @param ordemRepositorio   repositorio da colecao {@code ordens_servico}
      * @param clienteRepositorio repositorio da colecao {@code clientes}
@@ -61,11 +70,44 @@ public class OrdemServicoService {
             AtivoMongoRepository ativoRepositorio,
             TecnicoMongoRepository tecnicoRepositorio,
             MigradorSchemaOS migradorSchemaOS) {
+        this(
+                ordemRepositorio,
+                clienteRepositorio,
+                ativoRepositorio,
+                tecnicoRepositorio,
+                null,
+                migradorSchemaOS,
+                new RevisaoOrcamentoService(ordemRepositorio, migradorSchemaOS));
+    }
+
+    /**
+     * Inicializa o servico completo de ordens de servico com todos os repositorios MongoDB,
+     * migrador de schema e servico de revisoes imutaveis de orcamento.
+     *
+     * @param ordemRepositorio        repositorio da colecao {@code ordens_servico}
+     * @param clienteRepositorio      repositorio da colecao {@code clientes}
+     * @param ativoRepositorio        repositorio da colecao {@code ativos}
+     * @param tecnicoRepositorio      repositorio da colecao {@code tecnicos}
+     * @param catalogoRepositorio     repositorio da colecao {@code catalogo_itens}
+     * @param migradorSchemaOS        componente de migracao automatica de documentos v1 para v2
+     * @param revisaoOrcamentoService servico de totais pre-computados e snapshots imutaveis
+     */
+    @Autowired
+    public OrdemServicoService(
+            OrdemServicoMongoRepository ordemRepositorio,
+            ClienteMongoRepository clienteRepositorio,
+            AtivoMongoRepository ativoRepositorio,
+            TecnicoMongoRepository tecnicoRepositorio,
+            CatalogoItemMongoRepository catalogoRepositorio,
+            MigradorSchemaOS migradorSchemaOS,
+            RevisaoOrcamentoService revisaoOrcamentoService) {
         this.ordemRepositorio = ordemRepositorio;
         this.clienteRepositorio = clienteRepositorio;
         this.ativoRepositorio = ativoRepositorio;
         this.tecnicoRepositorio = tecnicoRepositorio;
+        this.catalogoRepositorio = catalogoRepositorio;
         this.migradorSchemaOS = migradorSchemaOS;
+        this.revisaoOrcamentoService = revisaoOrcamentoService;
     }
 
     /**
@@ -180,6 +222,7 @@ public class OrdemServicoService {
         documento.setTecnico(tecnicoResumo);
         documento.setFichaTecnica(ficha);
         documento.setLaudoTecnico(normalizarLaudo(requisicao.laudoTecnico(), agora));
+        documento.setItens(normalizarItens(requisicao.itens()));
         documento.setVersaoSchema(OrdemServicoDocumento.VERSAO_SCHEMA_ATUAL);
         documento.setAbertaEm(agora);
         documento.setAtualizadaEm(agora);
@@ -187,13 +230,16 @@ public class OrdemServicoService {
             documento.setConcluidaEm(agora);
         }
 
+        String autorOrigem = requisicao.idSql() != null ? "SincronizadorDesktop" : "PortalWeb";
+        revisaoOrcamentoService.registrarRevisaoInicial(documento, autorOrigem, agora);
+
         documento.adicionarEventoLinhaTempo(new EventoLinhaTempo(
                 agora,
                 "ABERTURA",
                 null,
                 statusInicial.name(),
                 "Ordem de servico aberta sob o protocolo " + protocolo + ".",
-                requisicao.idSql() != null ? "SincronizadorDesktop" : "PortalWeb"));
+                autorOrigem));
 
         if (documento.getLaudoTecnico() != null) {
             documento.adicionarEventoLinhaTempo(new EventoLinhaTempo(
@@ -202,7 +248,7 @@ public class OrdemServicoService {
                     statusInicial.name(),
                     statusInicial.name(),
                     "Laudo tecnico 1:1 registrado na ordem de servico.",
-                    requisicao.idSql() != null ? "SincronizadorDesktop" : "PortalWeb"));
+                    autorOrigem));
         }
 
         OrdemServicoDocumento salvo = ordemRepositorio.save(documento);
@@ -223,6 +269,8 @@ public class OrdemServicoService {
                 .map(migradorSchemaOS::migrarSeNecessario)
                 .orElseThrow(() -> new RecursoNaoEncontradoException(
                         "Ordem de servico nao encontrada com ID: " + id));
+
+        RevisaoOrcamentoService.EstadoOrcamento estadoAnterior = revisaoOrcamentoService.capturarEstado(existente);
 
         if (requisicao.protocolo() != null && !requisicao.protocolo().isBlank()) {
             String novoProtocolo = requisicao.protocolo().trim().toUpperCase(Locale.ROOT);
@@ -281,6 +329,9 @@ public class OrdemServicoService {
         if (requisicao.valorEstimado() != null) {
             existente.setValorEstimado(requisicao.valorEstimado());
         }
+        if (requisicao.itens() != null) {
+            existente.setItens(normalizarItens(requisicao.itens()));
+        }
 
         if (requisicao.laudoTecnico() != null) {
             boolean novoLaudo = existente.getLaudoTecnico() == null;
@@ -297,6 +348,10 @@ public class OrdemServicoService {
                     novoLaudo ? "Laudo tecnico 1:1 emitido." : "Laudo tecnico 1:1 atualizado.",
                     requisicao.idSql() != null ? "SincronizadorDesktop" : "PortalWeb"));
         }
+
+        String autorOrigem = requisicao.idSql() != null ? "SincronizadorDesktop" : "PortalWeb";
+        revisaoOrcamentoService.registrarSnapshotSeAlterado(
+                existente, estadoAnterior, "ATUALIZACAO_OS", autorOrigem, agora);
 
         existente.setVersaoSchema(OrdemServicoDocumento.VERSAO_SCHEMA_ATUAL);
         existente.setAtualizadaEm(agora);
@@ -374,6 +429,7 @@ public class OrdemServicoService {
         }
 
         Instant agora = Instant.now();
+        RevisaoOrcamentoService.EstadoOrcamento estadoAnterior = revisaoOrcamentoService.capturarEstado(existente);
         existente.setStatus(novoStatus);
         existente.setAtualizadaEm(agora);
         if (novoStatus == StatusOrdemServico.CONCLUIDA) {
@@ -395,9 +451,73 @@ public class OrdemServicoService {
                 descricao,
                 autor));
 
+        revisaoOrcamentoService.registrarSnapshotSeAlterado(
+                existente, estadoAnterior, "MUDANCA_STATUS", autor, agora);
+
         existente.setVersaoSchema(OrdemServicoDocumento.VERSAO_SCHEMA_ATUAL);
         OrdemServicoDocumento salvo = ordemRepositorio.save(existente);
         return OrdemServicoResposta.deDocumento(salvo);
+    }
+
+    /**
+     * Atualiza a lista de itens N:M (pecas e servicos) de uma ordem de servico via
+     * {@code PUT /api/v1/ordens-servico/{id}/itens}, recalculando {@code valorTotalPecas},
+     * {@code valorTotalServicos} e {@code valorTotalGeral} e gravando um novo snapshot imutavel
+     * em {@code historicoRevisoes[]}.
+     *
+     * @param id         identificador da ordem no MongoDB
+     * @param requisicao nova lista de itens, motivo e autor opcionais
+     * @return ordem de servico atualizada com totais recalculados e nova revisao registrada
+     * @throws RecursoNaoEncontradoException caso a ordem nao exista
+     */
+    public OrdemServicoResposta atualizarItens(String id, AtualizarItensOSRequisicao requisicao) {
+        OrdemServicoDocumento existente = ordemRepositorio.findById(id)
+                .map(migradorSchemaOS::migrarSeNecessario)
+                .orElseThrow(() -> new RecursoNaoEncontradoException(
+                        "Ordem de servico nao encontrada com ID: " + id));
+
+        Instant agora = Instant.now();
+        RevisaoOrcamentoService.EstadoOrcamento estadoAnterior = revisaoOrcamentoService.capturarEstado(existente);
+        existente.setItens(normalizarItens(requisicao.itens()));
+
+        String motivo = (requisicao.motivo() != null && !requisicao.motivo().isBlank())
+                ? requisicao.motivo().trim()
+                : "ATUALIZACAO_ITENS";
+        String autor = (requisicao.autor() != null && !requisicao.autor().isBlank())
+                ? requisicao.autor().trim()
+                : "PortalWeb";
+
+        RevisaoOrcamento revisao = revisaoOrcamentoService.registrarSnapshotSeAlterado(
+                existente, estadoAnterior, motivo, autor, agora);
+
+        String descricao = revisao != null
+                ? "Orcamento atualizado (revisao v" + revisao.getVersao() + ") com total geral de R$ "
+                        + existente.getValorTotalGeral() + "."
+                : "Orcamento verificado sem alteracoes de itens ou valores.";
+        existente.adicionarEventoLinhaTempo(new EventoLinhaTempo(
+                agora,
+                "ATUALIZACAO_ORCAMENTO",
+                existente.getStatus().name(),
+                existente.getStatus().name(),
+                descricao,
+                autor));
+
+        existente.setVersaoSchema(OrdemServicoDocumento.VERSAO_SCHEMA_ATUAL);
+        existente.setAtualizadaEm(agora);
+        OrdemServicoDocumento salvo = ordemRepositorio.save(existente);
+        return OrdemServicoResposta.deDocumento(salvo);
+    }
+
+    /**
+     * Lista todos os snapshots imutaveis de revisoes de orcamento ({@code v1}, {@code v2}, ...)
+     * vinculados a ordem de servico informada.
+     *
+     * @param id identificador da ordem no MongoDB
+     * @return lista ordenada e imutavel de {@link RevisaoOrcamento}
+     * @throws RecursoNaoEncontradoException caso a ordem nao exista
+     */
+    public List<RevisaoOrcamento> listarRevisoes(String id) {
+        return revisaoOrcamentoService.listarRevisoes(id);
     }
 
     /**
@@ -489,6 +609,53 @@ public class OrdemServicoService {
             return ficha.obterTipoFicha().trim().toUpperCase(Locale.ROOT);
         }
         return "SERVICO_GERAL";
+    }
+
+    private List<ItemOrdemEmbutido> normalizarItens(List<ItemOrdemEmbutido> itens) {
+        if (itens == null || itens.isEmpty()) {
+            return new ArrayList<>();
+        }
+        List<ItemOrdemEmbutido> normalizados = new ArrayList<>(itens.size());
+        for (ItemOrdemEmbutido item : itens) {
+            if (item == null) {
+                continue;
+            }
+            ItemOrdemEmbutido copia = item.copiar();
+            if (catalogoRepositorio != null
+                    && copia.getCatalogoItemId() != null
+                    && !copia.getCatalogoItemId().isBlank()) {
+                Optional<CatalogoItemDocumento> catOpt = catalogoRepositorio.findById(copia.getCatalogoItemId().trim());
+                if (catOpt.isPresent()) {
+                    CatalogoItemDocumento cat = catOpt.get();
+                    if (copia.getCodigo() == null || copia.getCodigo().isBlank()) {
+                        copia.setCodigo(cat.getCodigo());
+                    }
+                    if (copia.getNome() == null || copia.getNome().isBlank()) {
+                        copia.setNome(cat.getNome());
+                    }
+                    if (copia.getTipo() == null) {
+                        copia.setTipo(cat.getTipo());
+                    }
+                    if (copia.getUnidadeMedida() == null || copia.getUnidadeMedida().isBlank()) {
+                        copia.setUnidadeMedida(cat.getUnidadeMedida());
+                    }
+                }
+            }
+            if (copia.getCodigo() != null) {
+                copia.setCodigo(copia.getCodigo().trim().toUpperCase(Locale.ROOT));
+            }
+            if (copia.getNome() != null) {
+                copia.setNome(copia.getNome().trim());
+            }
+            if (copia.getUnidadeMedida() == null || copia.getUnidadeMedida().isBlank()) {
+                copia.setUnidadeMedida("UN");
+            } else {
+                copia.setUnidadeMedida(copia.getUnidadeMedida().trim().toUpperCase(Locale.ROOT));
+            }
+            copia.recalcularSubtotal();
+            normalizados.add(copia);
+        }
+        return normalizados;
     }
 
     private LaudoTecnicoEmbutido normalizarLaudo(LaudoTecnicoEmbutido laudo, Instant agora) {

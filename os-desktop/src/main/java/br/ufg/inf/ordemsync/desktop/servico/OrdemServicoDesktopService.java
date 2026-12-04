@@ -2,9 +2,13 @@ package br.ufg.inf.ordemsync.desktop.servico;
 
 import br.ufg.inf.ordemsync.orm.Ativo;
 import br.ufg.inf.ordemsync.orm.AtivoRepositorio;
+import br.ufg.inf.ordemsync.orm.CatalogoItem;
+import br.ufg.inf.ordemsync.orm.CatalogoItemRepositorio;
 import br.ufg.inf.ordemsync.orm.Cliente;
 import br.ufg.inf.ordemsync.orm.ClienteRepositorio;
 import br.ufg.inf.ordemsync.orm.Database;
+import br.ufg.inf.ordemsync.orm.ItemOrdemServico;
+import br.ufg.inf.ordemsync.orm.ItemOrdemServicoRepositorio;
 import br.ufg.inf.ordemsync.orm.LaudoTecnico;
 import br.ufg.inf.ordemsync.orm.LaudoTecnicoRepositorio;
 import br.ufg.inf.ordemsync.orm.OperacaoOutbox;
@@ -15,10 +19,14 @@ import br.ufg.inf.ordemsync.orm.PrioridadeOS;
 import br.ufg.inf.ordemsync.orm.StatusOrdemServico;
 import br.ufg.inf.ordemsync.orm.Tecnico;
 import br.ufg.inf.ordemsync.orm.TecnicoRepositorio;
+import br.ufg.inf.ordemsync.orm.TipoCatalogoItem;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -40,11 +48,14 @@ public class OrdemServicoDesktopService {
     private final ClienteRepositorio clienteRepositorio;
     private final AtivoRepositorio ativoRepositorio;
     private final TecnicoRepositorio tecnicoRepositorio;
+    private final CatalogoItemRepositorio catalogoRepositorio;
+    private final ItemOrdemServicoRepositorio itemRepositorio;
     private final OutboxRepositorio outboxRepositorio;
     private final ObjectMapper objectMapper;
 
     /**
-     * Inicializa o servico com a instancia de banco transacional e todos os repositorios SQLite.
+     * Inicializa o servico com a instancia de banco transacional e os repositorios base do SQLite,
+     * instanciando automaticamente os repositorios de catalogo e itens N:M.
      *
      * @param database           gerenciador transacional SQLite
      * @param ordemRepositorio   repositorio de ordens de servico
@@ -62,12 +73,49 @@ public class OrdemServicoDesktopService {
             AtivoRepositorio ativoRepositorio,
             TecnicoRepositorio tecnicoRepositorio,
             OutboxRepositorio outboxRepositorio) {
+        this(
+                database,
+                ordemRepositorio,
+                laudoRepositorio,
+                clienteRepositorio,
+                ativoRepositorio,
+                tecnicoRepositorio,
+                new CatalogoItemRepositorio(database.getConnectionSource()),
+                new ItemOrdemServicoRepositorio(database.getConnectionSource(), ordemRepositorio),
+                outboxRepositorio);
+    }
+
+    /**
+     * Inicializa o servico com todos os repositorios SQLite, incluindo catalogo e itens N:M.
+     *
+     * @param database            gerenciador transacional SQLite
+     * @param ordemRepositorio    repositorio de ordens de servico
+     * @param laudoRepositorio    repositorio de laudos tecnicos 1:1
+     * @param clienteRepositorio  repositorio de clientes
+     * @param ativoRepositorio    repositorio de ativos
+     * @param tecnicoRepositorio  repositorio de tecnicos
+     * @param catalogoRepositorio repositorio de itens de catalogo
+     * @param itemRepositorio     repositorio de itens N:M da ordem de servico
+     * @param outboxRepositorio   repositorio de eventos outbox
+     */
+    public OrdemServicoDesktopService(
+            Database database,
+            OrdemServicoRepositorio ordemRepositorio,
+            LaudoTecnicoRepositorio laudoRepositorio,
+            ClienteRepositorio clienteRepositorio,
+            AtivoRepositorio ativoRepositorio,
+            TecnicoRepositorio tecnicoRepositorio,
+            CatalogoItemRepositorio catalogoRepositorio,
+            ItemOrdemServicoRepositorio itemRepositorio,
+            OutboxRepositorio outboxRepositorio) {
         this.database = database;
         this.ordemRepositorio = ordemRepositorio;
         this.laudoRepositorio = laudoRepositorio;
         this.clienteRepositorio = clienteRepositorio;
         this.ativoRepositorio = ativoRepositorio;
         this.tecnicoRepositorio = tecnicoRepositorio;
+        this.catalogoRepositorio = catalogoRepositorio;
+        this.itemRepositorio = itemRepositorio;
         this.outboxRepositorio = outboxRepositorio;
         this.objectMapper = new ObjectMapper();
     }
@@ -138,6 +186,138 @@ public class OrdemServicoDesktopService {
     }
 
     /**
+     * Lista todos os itens de catalogo disponiveis para compor o orcamento da ordem de servico.
+     *
+     * @return lista de pecas e servicos ordenada por nome
+     */
+    public List<CatalogoItem> listarCatalogoDisponivel() {
+        return catalogoRepositorio.listarOrdenadosPorNome();
+    }
+
+    /**
+     * Lista todos os itens N:M atualmente vinculados a uma ordem de servico.
+     *
+     * @param idOrdem identificador da ordem de servico no SQLite
+     * @return lista de itens da ordem
+     */
+    public List<ItemOrdemServico> listarItensPorOrdemId(Integer idOrdem) {
+        if (idOrdem == null) {
+            return List.of();
+        }
+        return itemRepositorio.listarPorOrdemServicoId(idOrdem);
+    }
+
+    /**
+     * Adiciona um item do catalogo a uma ordem de servico (relacao N:M), recalculando
+     * automaticamente o subtotal do item, o {@code valorTotal} da OS e registrando o evento
+     * de atualizacao de orcamento atomicamente no outbox.
+     *
+     * @param idOrdem        identificador da ordem de servico
+     * @param idCatalogoItem identificador do item de catalogo
+     * @param quantidade     quantidade aplicada (maior que zero)
+     * @param valorUnitario  valor unitario praticado (maior ou igual a zero)
+     * @param desconto       desconto absoluto em reais (maior ou igual a zero)
+     * @return item persistido com subtotal calculado
+     * @throws IllegalArgumentException caso ordem, item ou parametros numericos sejam invalidos
+     */
+    public ItemOrdemServico adicionarItem(
+            Integer idOrdem,
+            Integer idCatalogoItem,
+            double quantidade,
+            double valorUnitario,
+            double desconto) {
+        if (idOrdem == null) {
+            throw new IllegalArgumentException("Selecione uma ordem de servico antes de adicionar itens.");
+        }
+        if (idCatalogoItem == null) {
+            throw new IllegalArgumentException("Selecione uma peca ou servico do catalogo.");
+        }
+        OrdemServico ordem = ordemRepositorio.buscarPorId(idOrdem)
+                .orElseThrow(() -> new IllegalArgumentException("Ordem de servico nao encontrada: ID " + idOrdem));
+        CatalogoItem catalogoItem = catalogoRepositorio.buscarPorId(idCatalogoItem)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Item de catalogo nao encontrado: ID " + idCatalogoItem));
+
+        ItemOrdemServico novoItem = new ItemOrdemServico(ordem, catalogoItem, quantidade, valorUnitario, desconto);
+        return database.executarEmTransacao(() -> {
+            ItemOrdemServico criado = itemRepositorio.criar(novoItem);
+            OrdemServico atualizada = ordemRepositorio.buscarPorId(idOrdem).orElse(ordem);
+            LaudoTecnico laudo = laudoRepositorio.buscarPorOrdemServicoId(idOrdem).orElse(null);
+            List<ItemOrdemServico> itens = itemRepositorio.listarPorOrdemServicoId(idOrdem);
+            String payload = serializarPayloadOutbox(atualizada, laudo, itens);
+            outboxRepositorio.registrar(
+                    ENTIDADE_ORDEM_SERVICO, atualizada.getId(), OperacaoOutbox.ATUALIZACAO, payload);
+            return criado;
+        });
+    }
+
+    /**
+     * Atualiza quantidade, valor unitario e desconto de um item da ordem de servico,
+     * recalculando o subtotal, o {@code valorTotal} da OS e enfileirando atualizacao no outbox.
+     *
+     * @param idItem        identificador do {@link ItemOrdemServico}
+     * @param quantidade    nova quantidade (maior que zero)
+     * @param valorUnitario novo valor unitario (maior ou igual a zero)
+     * @param desconto      novo desconto em reais (maior ou igual a zero)
+     * @return item atualizado
+     * @throws IllegalArgumentException caso o item nao exista ou valores sejam invalidos
+     */
+    public ItemOrdemServico atualizarItem(
+            Integer idItem,
+            double quantidade,
+            double valorUnitario,
+            double desconto) {
+        if (idItem == null) {
+            throw new IllegalArgumentException("Selecione um item de orcamento valido.");
+        }
+        ItemOrdemServico existente = itemRepositorio.buscarPorId(idItem)
+                .orElseThrow(() -> new IllegalArgumentException("Item da OS nao encontrado: ID " + idItem));
+        existente.setQuantidade(quantidade);
+        existente.setValorUnitario(valorUnitario);
+        existente.setDesconto(desconto);
+        existente.recalcularSubtotal();
+
+        Integer idOrdem = existente.getOrdemServico().getId();
+        return database.executarEmTransacao(() -> {
+            ItemOrdemServico atualizado = itemRepositorio.atualizar(existente);
+            OrdemServico ordemAtualizada = ordemRepositorio.buscarPorId(idOrdem).orElseThrow();
+            LaudoTecnico laudo = laudoRepositorio.buscarPorOrdemServicoId(idOrdem).orElse(null);
+            List<ItemOrdemServico> itens = itemRepositorio.listarPorOrdemServicoId(idOrdem);
+            String payload = serializarPayloadOutbox(ordemAtualizada, laudo, itens);
+            outboxRepositorio.registrar(
+                    ENTIDADE_ORDEM_SERVICO, ordemAtualizada.getId(), OperacaoOutbox.ATUALIZACAO, payload);
+            return atualizado;
+        });
+    }
+
+    /**
+     * Remove um item de orcamento da ordem de servico, recalcula automaticamente o {@code valorTotal}
+     * e grava o evento de atualizacao da OS no outbox.
+     *
+     * @param idItem identificador do {@link ItemOrdemServico}
+     * @throws IllegalArgumentException caso o item nao seja encontrado
+     */
+    public void removerItem(Integer idItem) {
+        if (idItem == null) {
+            throw new IllegalArgumentException("Selecione um item de orcamento para remocao.");
+        }
+        ItemOrdemServico existente = itemRepositorio.buscarPorId(idItem)
+                .orElseThrow(() -> new IllegalArgumentException("Item da OS nao encontrado: ID " + idItem));
+        Integer idOrdem = existente.getOrdemServico().getId();
+
+        database.executarEmTransacao(() -> {
+            itemRepositorio.removerPorId(idItem);
+            OrdemServico ordemAtualizada = ordemRepositorio.buscarPorId(idOrdem).orElseThrow();
+            LaudoTecnico laudo = laudoRepositorio.buscarPorOrdemServicoId(idOrdem).orElse(null);
+            List<ItemOrdemServico> itens = itemRepositorio.listarPorOrdemServicoId(idOrdem);
+            String payload = serializarPayloadOutbox(ordemAtualizada, laudo, itens);
+            outboxRepositorio.registrar(
+                    ENTIDADE_ORDEM_SERVICO, ordemAtualizada.getId(), OperacaoOutbox.ATUALIZACAO, payload);
+            return null;
+        });
+    }
+
+    /**
      * Abre uma nova ordem de servico com protocolo unico gerado automaticamente e registra
      * o {@link br.ufg.inf.ordemsync.orm.EventoOutbox} de criacao de forma atomica na mesma transacao SQLite.
      *
@@ -167,7 +347,7 @@ public class OrdemServicoDesktopService {
 
         return database.executarEmTransacao(() -> {
             OrdemServico salva = ordemRepositorio.criar(ordem);
-            String payload = serializarPayloadOutbox(salva, null);
+            String payload = serializarPayloadOutbox(salva, null, List.of());
             outboxRepositorio.registrar(ENTIDADE_ORDEM_SERVICO, salva.getId(), OperacaoOutbox.CRIACAO, payload);
             return salva;
         });
@@ -215,7 +395,8 @@ public class OrdemServicoDesktopService {
         return database.executarEmTransacao(() -> {
             OrdemServico atualizada = ordemRepositorio.atualizar(atual);
             LaudoTecnico laudo = laudoRepositorio.buscarPorOrdemServicoId(atualizada.getId()).orElse(null);
-            String payload = serializarPayloadOutbox(atualizada, laudo);
+            List<ItemOrdemServico> itens = itemRepositorio.listarPorOrdemServicoId(atualizada.getId());
+            String payload = serializarPayloadOutbox(atualizada, laudo, itens);
             outboxRepositorio.registrar(
                     ENTIDADE_ORDEM_SERVICO, atualizada.getId(), OperacaoOutbox.ATUALIZACAO, payload);
             return atualizada;
@@ -244,7 +425,8 @@ public class OrdemServicoDesktopService {
         return database.executarEmTransacao(() -> {
             OrdemServico atualizada = ordemRepositorio.atualizar(ordem);
             LaudoTecnico laudo = laudoRepositorio.buscarPorOrdemServicoId(atualizada.getId()).orElse(null);
-            String payload = serializarPayloadOutbox(atualizada, laudo);
+            List<ItemOrdemServico> itens = itemRepositorio.listarPorOrdemServicoId(atualizada.getId());
+            String payload = serializarPayloadOutbox(atualizada, laudo, itens);
             outboxRepositorio.registrar(
                     ENTIDADE_ORDEM_SERVICO, atualizada.getId(), OperacaoOutbox.ATUALIZACAO, payload);
             return atualizada;
@@ -318,7 +500,8 @@ public class OrdemServicoDesktopService {
 
             ordem.setAtualizadaEm(agora);
             ordemRepositorio.atualizar(ordem);
-            String payload = serializarPayloadOutbox(ordem, salvo);
+            List<ItemOrdemServico> itens = itemRepositorio.listarPorOrdemServicoId(ordem.getId());
+            String payload = serializarPayloadOutbox(ordem, salvo, itens);
             outboxRepositorio.registrar(ENTIDADE_ORDEM_SERVICO, ordem.getId(), OperacaoOutbox.ATUALIZACAO, payload);
             return salvo;
         });
@@ -339,9 +522,11 @@ public class OrdemServicoDesktopService {
 
         database.executarEmTransacao(() -> {
             LaudoTecnico laudo = laudoRepositorio.buscarPorOrdemServicoId(idOrdem).orElse(null);
+            List<ItemOrdemServico> itens = itemRepositorio.listarPorOrdemServicoId(idOrdem);
+            itemRepositorio.removerPorOrdemServicoId(idOrdem);
             laudoRepositorio.removerPorOrdemServicoId(idOrdem);
             ordemRepositorio.removerPorId(idOrdem);
-            String payload = serializarPayloadOutbox(existente, laudo);
+            String payload = serializarPayloadOutbox(existente, laudo, itens);
             outboxRepositorio.registrar(ENTIDADE_ORDEM_SERVICO, idOrdem, OperacaoOutbox.EXCLUSAO, payload);
             return null;
         });
@@ -412,7 +597,10 @@ public class OrdemServicoDesktopService {
                         "Tecnico nao encontrado no SQLite: ID " + tecnico.getId()));
     }
 
-    private String serializarPayloadOutbox(OrdemServico ordem, LaudoTecnico laudo) {
+    private String serializarPayloadOutbox(
+            OrdemServico ordem,
+            LaudoTecnico laudo,
+            List<ItemOrdemServico> itens) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("id", ordem.getId());
         payload.put("protocolo", ordem.getProtocolo());
@@ -423,6 +611,7 @@ public class OrdemServicoDesktopService {
         payload.put("problemaRelatado", ordem.getProblemaRelatado());
         payload.put("observacoes", ordem.getObservacoes());
         payload.put("valorEstimado", ordem.getValorEstimado());
+        payload.put("valorTotal", ordem.getValorTotal() != null ? ordem.getValorTotal() : 0.0);
         payload.put("abertaEm", ordem.getAbertaEm());
         payload.put("atualizadaEm", ordem.getAtualizadaEm());
         payload.put("concluidaEm", ordem.getConcluidaEm());
@@ -441,6 +630,40 @@ public class OrdemServicoDesktopService {
             laudoMapa.put("atualizadoEm", laudo.getAtualizadoEm());
             payload.put("laudoTecnico", laudoMapa);
         }
+
+        List<Map<String, Object>> itensMapa = new ArrayList<>();
+        BigDecimal totalPecas = BigDecimal.ZERO;
+        BigDecimal totalServicos = BigDecimal.ZERO;
+        if (itens != null) {
+            for (ItemOrdemServico item : itens) {
+                CatalogoItem cat = item.getCatalogoItem();
+                Double subtotal = item.getSubtotal() != null ? item.getSubtotal() : item.recalcularSubtotal();
+                Map<String, Object> itemMap = new LinkedHashMap<>();
+                itemMap.put("id", item.getId());
+                if (cat != null) {
+                    itemMap.put("catalogoItemIdSql", cat.getId());
+                    itemMap.put("codigo", cat.getCodigo());
+                    itemMap.put("nome", cat.getNome());
+                    itemMap.put("tipo", cat.getTipo() != null ? cat.getTipo().name() : TipoCatalogoItem.PECA.name());
+                    itemMap.put("unidadeMedida", cat.getUnidadeMedida());
+                }
+                itemMap.put("quantidade", item.getQuantidade());
+                itemMap.put("valorUnitario", item.getValorUnitario());
+                itemMap.put("desconto", item.getDesconto());
+                itemMap.put("subtotal", subtotal);
+                itensMapa.add(itemMap);
+
+                BigDecimal subBd = BigDecimal.valueOf(subtotal);
+                if (cat != null && cat.getTipo() == TipoCatalogoItem.SERVICO) {
+                    totalServicos = totalServicos.add(subBd);
+                } else {
+                    totalPecas = totalPecas.add(subBd);
+                }
+            }
+        }
+        payload.put("itens", itensMapa);
+        payload.put("valorTotalPecas", totalPecas.setScale(2, RoundingMode.HALF_UP).doubleValue());
+        payload.put("valorTotalServicos", totalServicos.setScale(2, RoundingMode.HALF_UP).doubleValue());
         try {
             return objectMapper.writeValueAsString(payload);
         } catch (JsonProcessingException e) {
