@@ -4,12 +4,21 @@ import br.ufg.inf.ordemsync.integrador.mapeamento.MapeamentoId;
 import br.ufg.inf.ordemsync.integrador.mapeamento.MapeamentoIdRepositorio;
 import br.ufg.inf.ordemsync.integrador.redis.PublicadorRedis;
 import br.ufg.inf.ordemsync.integrador.redis.RedisConexao;
+import br.ufg.inf.ordemsync.integrador.sincronizacao.AntiLoopHashService;
+import br.ufg.inf.ordemsync.integrador.sincronizacao.AssinanteAtivosRedis;
 import br.ufg.inf.ordemsync.integrador.sincronizacao.AssinanteClientesRedis;
+import br.ufg.inf.ordemsync.integrador.sincronizacao.AssinanteTecnicosRedis;
+import br.ufg.inf.ordemsync.integrador.sincronizacao.AtivoApiClient;
 import br.ufg.inf.ordemsync.integrador.sincronizacao.ClienteApiClient;
+import br.ufg.inf.ordemsync.integrador.sincronizacao.SincronizadorAtivo;
 import br.ufg.inf.ordemsync.integrador.sincronizacao.SincronizadorCliente;
+import br.ufg.inf.ordemsync.integrador.sincronizacao.SincronizadorTecnico;
+import br.ufg.inf.ordemsync.integrador.sincronizacao.TecnicoApiClient;
+import br.ufg.inf.ordemsync.orm.AtivoRepositorio;
 import br.ufg.inf.ordemsync.orm.ClienteRepositorio;
 import br.ufg.inf.ordemsync.orm.Database;
 import br.ufg.inf.ordemsync.orm.OutboxRepositorio;
+import br.ufg.inf.ordemsync.orm.TecnicoRepositorio;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -19,7 +28,8 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Ponto de entrada do daemon {@code os-integrador}, responsavel por drenar a fila local
- * {@code EventoOutbox} e manter a assinatura ativa no barramento Redis Pub/Sub.
+ * {@code EventoOutbox} e manter assinaturas ativas no barramento Redis Pub/Sub para
+ * clientes, ativos e tecnicos.
  */
 public final class IntegradorMain {
 
@@ -42,25 +52,47 @@ public final class IntegradorMain {
         database.criarTabelas(MapeamentoId.class);
 
         ClienteRepositorio clienteRepositorio = new ClienteRepositorio(database.getConnectionSource());
+        AtivoRepositorio ativoRepositorio = new AtivoRepositorio(database.getConnectionSource());
+        TecnicoRepositorio tecnicoRepositorio = new TecnicoRepositorio(database.getConnectionSource());
         OutboxRepositorio outboxRepositorio = new OutboxRepositorio(database.getConnectionSource());
         MapeamentoIdRepositorio mapeamentoRepositorio = new MapeamentoIdRepositorio(database.getConnectionSource());
 
         RedisConexao redisConexao = new RedisConexao(uriRedis);
         PublicadorRedis publicador = new PublicadorRedis(redisConexao);
-        ClienteApiClient apiClient = new ClienteApiClient(urlApi);
+        AntiLoopHashService antiLoopService = new AntiLoopHashService();
 
-        SincronizadorCliente sincronizador = new SincronizadorCliente(
-                clienteRepositorio, outboxRepositorio, mapeamentoRepositorio, publicador, apiClient);
+        ClienteApiClient clienteApiClient = new ClienteApiClient(urlApi);
+        AtivoApiClient ativoApiClient = new AtivoApiClient(urlApi);
+        TecnicoApiClient tecnicoApiClient = new TecnicoApiClient(urlApi);
 
-        AssinanteClientesRedis assinante = new AssinanteClientesRedis(redisConexao, sincronizador);
-        assinante.iniciarInscricao();
+        SincronizadorCliente sincronizadorCliente = new SincronizadorCliente(
+                clienteRepositorio, outboxRepositorio, mapeamentoRepositorio, publicador,
+                clienteApiClient, antiLoopService);
+        SincronizadorAtivo sincronizadorAtivo = new SincronizadorAtivo(
+                ativoRepositorio, clienteRepositorio, outboxRepositorio, mapeamentoRepositorio,
+                publicador, ativoApiClient, antiLoopService);
+        SincronizadorTecnico sincronizadorTecnico = new SincronizadorTecnico(
+                tecnicoRepositorio, outboxRepositorio, mapeamentoRepositorio, publicador,
+                tecnicoApiClient, antiLoopService);
+
+        AssinanteClientesRedis assinanteClientes = new AssinanteClientesRedis(redisConexao, sincronizadorCliente);
+        AssinanteAtivosRedis assinanteAtivos = new AssinanteAtivosRedis(redisConexao, sincronizadorAtivo);
+        AssinanteTecnicosRedis assinanteTecnicos = new AssinanteTecnicosRedis(redisConexao, sincronizadorTecnico);
+
+        assinanteClientes.iniciarInscricao();
+        assinanteAtivos.iniciarInscricao();
+        assinanteTecnicos.iniciarInscricao();
 
         ScheduledExecutorService agendador = Executors.newSingleThreadScheduledExecutor();
         agendador.scheduleAtFixedRate(() -> {
             try {
-                int enviados = sincronizador.processarOutboxPendentes();
-                if (enviados > 0) {
-                    LOGGER.info("Publicados {} eventos pendentes de clientes no Redis.", enviados);
+                int clientes = sincronizadorCliente.processarOutboxPendentes();
+                int ativos = sincronizadorAtivo.processarOutboxPendentes();
+                int tecnicos = sincronizadorTecnico.processarOutboxPendentes();
+                if (clientes + ativos + tecnicos > 0) {
+                    LOGGER.info(
+                            "Publicados eventos do outbox no Redis: clientes={}, ativos={}, tecnicos={}",
+                            clientes, ativos, tecnicos);
                 }
             } catch (RuntimeException e) {
                 LOGGER.warn("Falha no ciclo de leitura do outbox: {}", e.getMessage());
@@ -69,7 +101,9 @@ public final class IntegradorMain {
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             agendador.shutdownNow();
-            assinante.close();
+            assinanteClientes.close();
+            assinanteAtivos.close();
+            assinanteTecnicos.close();
             publicador.close();
             redisConexao.close();
             database.close();

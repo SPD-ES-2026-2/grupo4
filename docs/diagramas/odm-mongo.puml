@@ -1,0 +1,122 @@
+@startuml odm-mongo
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam linetype ortho
+
+title OrdemSync — Modelagem Documental ODM (MongoDB + Polimorfismo @TypeAlias)
+
+package "br.ufg.inf.ordemsync.api.modelo" {
+
+    class ClienteDocumento <<@Document("clientes") @TypeAlias("cliente")>> {
+        - id : String <<@Id>>
+        - idSql : Integer
+        - nome : String
+        - documento : String <<@Indexed(unique=true)>>
+        - telefone : String
+        - email : String
+        - endereco : String
+        - criadoEm : Instant
+        - atualizadoEm : Instant
+    }
+
+    class AtivoDocumento <<@Document("ativos") @TypeAlias("ativo")>> {
+        - id : String <<@Id>>
+        - idSql : Integer
+        - clienteId : String <<@Indexed>>
+        - clienteIdSql : Integer
+        - categoria : String
+        - identificadorUnico : String <<@Indexed(unique=true)>>
+        - marca : String
+        - modelo : String
+        - descricaoResumida : String
+        - fichaTecnica : FichaTecnicaBase
+        - criadoEm : Instant
+        - atualizadoEm : Instant
+    }
+
+    class TecnicoDocumento <<@Document("tecnicos") @TypeAlias("tecnico")>> {
+        - id : String <<@Id>>
+        - idSql : Integer
+        - nome : String
+        - especialidade : String
+        - registroProfissional : String <<@Indexed(unique=true)>>
+        - ativo : boolean
+        - criadoEm : Instant
+        - atualizadoEm : Instant
+    }
+
+    class TemplateCategoriaDocumento <<@Document("templates_categoria") @TypeAlias("template_categoria")>> {
+        - id : String <<@Id>>
+        - codigoCategoria : String <<@Indexed(unique=true)>>
+        - nomeExibicao : String
+        - descricao : String
+        - padraoSistema : boolean
+        - checklistInspecao : List<String>
+        - camposTecnicos : List<CampoTemplate>
+        - criadoEm : Instant
+        - atualizadoEm : Instant
+    }
+
+    class CampoTemplate <<Embutido>> {
+        - chave : String
+        - rotulo : String
+        - unidade : String
+        - obrigatorio : boolean
+    }
+
+    abstract class FichaTecnicaBase <<@JsonTypeInfo("tipoFicha")>> {
+        - observacoesTecnicas : String
+        + {abstract} obterTipoFicha() : String
+    }
+
+    class FichaEletronico <<@TypeAlias("ficha_eletronico")>> {
+        - numeroSerie : String
+        - processador : String
+        - memoriaRam : String
+        - armazenamento : String
+        - sistemaOperacional : String
+        - voltagem : String
+        - acessoriosEntregues : String
+    }
+
+    class FichaVeiculo <<@TypeAlias("ficha_veiculo")>> {
+        - placa : String
+        - chassi : String
+        - anoFabricacao : Integer
+        - quilometragem : Integer
+        - combustivel : String
+        - cor : String
+    }
+
+    class FichaPredialClimatizacao <<@TypeAlias("ficha_predial_climatizacao")>> {
+        - capacidadeBtu : Integer
+        - tensaoEletrica : String
+        - tipoGasRefrigerante : String
+        - localInstalacao : String
+        - ambiente : String
+        - pressaoTrabalho : String
+    }
+
+    class FichaServicoGeral <<@TypeAlias("ficha_servico_geral")>> {
+        - atributos : List<AtributoDinamico>
+    }
+
+    class AtributoDinamico <<Attribute Pattern>> {
+        - chave : String
+        - valor : String
+        - unidade : String
+    }
+}
+
+ClienteDocumento "1" <-- "0..*" AtivoDocumento : clienteId (referencia)
+AtivoDocumento *-- "0..1" FichaTecnicaBase : fichaTecnica (embutida)
+AtivoDocumento ..> TemplateCategoriaDocumento : categoria -> codigoCategoria
+TemplateCategoriaDocumento *-- "0..*" CampoTemplate : camposTecnicos
+
+FichaTecnicaBase <|-- FichaEletronico
+FichaTecnicaBase <|-- FichaVeiculo
+FichaTecnicaBase <|-- FichaPredialClimatizacao
+FichaTecnicaBase <|-- FichaServicoGeral
+FichaServicoGeral *-- "0..*" AtributoDinamico : atributos
+
+@enduml

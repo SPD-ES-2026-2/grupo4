@@ -77,7 +77,7 @@ public class Database implements AutoCloseable {
      * @throws PersistenciaException caso ocorra erro SQL na criacao das tabelas
      */
     public void inicializarEsquemaPadrao() {
-        criarTabelas(Cliente.class, EventoOutbox.class);
+        criarTabelas(Cliente.class, Ativo.class, Tecnico.class, EventoOutbox.class);
     }
 
     /**

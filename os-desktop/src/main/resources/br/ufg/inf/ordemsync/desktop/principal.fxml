@@ -29,8 +29,8 @@
 
             <Button fx:id="btnClientes" text="Clientes" maxWidth="Infinity"
                     onAction="#abrirClientes" styleClass="nav-button"/>
-            <Button fx:id="btnEquipamentos" text="Equipamentos" maxWidth="Infinity"
-                    onAction="#abrirEquipamentos" styleClass="nav-button"/>
+            <Button fx:id="btnAtivos" text="Ativos" maxWidth="Infinity"
+                    onAction="#abrirAtivos" styleClass="nav-button"/>
             <Button fx:id="btnOrdens" text="Ordens de Servico" maxWidth="Infinity"
                     onAction="#abrirOrdens" styleClass="nav-button"/>
             <Button fx:id="btnTecnicos" text="Tecnicos" maxWidth="Infinity"

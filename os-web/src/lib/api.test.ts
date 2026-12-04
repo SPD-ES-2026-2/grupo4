@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  criarAtivo,
   criarCliente,
+  criarTemplateCategoria,
   ErroApi,
   formatarMoedaBrl,
+  listarAtivos,
   listarClientes,
+  listarTemplatesCategoria,
 } from "./api";
 
 describe("Cliente HTTP de os-web (api.ts)", () => {
@@ -62,5 +66,133 @@ describe("Cliente HTTP de os-web (api.ts)", () => {
     await expect(
       criarCliente({ nome: "Teste", documento: "" }),
     ).rejects.toThrowError(ErroApi);
+  });
+
+  it("deve listar e cadastrar ativos com ficha tecnica polimorfica via /api/v1/ativos", async () => {
+    const mockFetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify([
+            {
+              id: "ativo-1",
+              idSql: null,
+              clienteId: "mongo-1",
+              clienteIdSql: null,
+              categoria: "ELETRONICO",
+              identificadorUnico: "SN-DELL-01",
+              marca: "Dell",
+              modelo: "Latitude 5440",
+              descricaoResumida: "Notebook",
+              fichaTecnica: {
+                tipoFicha: "ELETRONICO",
+                processador: "Core i7",
+                memoriaRam: "16 GB",
+              },
+              criadoEm: "2026-12-03T12:00:00Z",
+              atualizadoEm: "2026-12-03T12:00:00Z",
+            },
+          ]),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: "ativo-2",
+            idSql: null,
+            clienteId: "mongo-1",
+            clienteIdSql: null,
+            categoria: "SERVICO_GERAL",
+            identificadorUnico: "INV-01",
+            marca: "WEG",
+            modelo: "SIW300",
+            descricaoResumida: "Inversor solar",
+            fichaTecnica: {
+              tipoFicha: "SERVICO_GERAL",
+              atributos: [{ chave: "potencia", valor: "5", unidade: "kWp" }],
+            },
+            criadoEm: "2026-12-03T12:00:00Z",
+            atualizadoEm: "2026-12-03T12:00:00Z",
+          }),
+          { status: 201, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+
+    const ativos = await listarAtivos({ categoria: "ELETRONICO" });
+    expect(ativos).toHaveLength(1);
+    expect(ativos[0].fichaTecnica?.tipoFicha).toBe("ELETRONICO");
+    expect(mockFetch).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining("/api/v1/ativos?categoria=ELETRONICO"),
+      expect.any(Object),
+    );
+
+    const criado = await criarAtivo({
+      clienteId: "mongo-1",
+      categoria: "SERVICO_GERAL",
+      identificadorUnico: "INV-01",
+      marca: "WEG",
+      modelo: "SIW300",
+      fichaTecnica: {
+        tipoFicha: "SERVICO_GERAL",
+        atributos: [{ chave: "potencia", valor: "5", unidade: "kWp" }],
+      },
+    });
+    expect(criado.id).toBe("ativo-2");
+  });
+
+  it("deve consultar e criar templates de categoria via /api/v1/templates-categoria", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify([
+            {
+              id: "tpl-1",
+              codigoCategoria: "VEICULO",
+              nomeExibicao: "Veiculos e Frotas",
+              descricao: "Checklist automotivo",
+              padraoSistema: true,
+              checklistInspecao: ["Registrar hodometro"],
+              camposTecnicos: [
+                { chave: "placa", rotulo: "Placa", unidade: "", obrigatorio: true },
+              ],
+              criadoEm: "2026-12-03T12:00:00Z",
+              atualizadoEm: "2026-12-03T12:00:00Z",
+            },
+          ]),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: "tpl-2",
+            codigoCategoria: "ENERGIA_SOLAR",
+            nomeExibicao: "Sistemas Fotovoltaicos",
+            descricao: "Usinas solares",
+            padraoSistema: false,
+            checklistInspecao: ["Testar string box"],
+            camposTecnicos: [],
+            criadoEm: "2026-12-03T12:00:00Z",
+            atualizadoEm: "2026-12-03T12:00:00Z",
+          }),
+          { status: 201, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+
+    const lista = await listarTemplatesCategoria();
+    expect(lista).toHaveLength(1);
+    expect(lista[0].codigoCategoria).toBe("VEICULO");
+
+    const novo = await criarTemplateCategoria({
+      codigoCategoria: "ENERGIA_SOLAR",
+      nomeExibicao: "Sistemas Fotovoltaicos",
+      descricao: "Usinas solares",
+      checklistInspecao: ["Testar string box"],
+      camposTecnicos: [],
+    });
+    expect(novo.padraoSistema).toBe(false);
+    expect(novo.codigoCategoria).toBe("ENERGIA_SOLAR");
   });
 });

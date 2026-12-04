@@ -18,8 +18,8 @@ import java.util.Optional;
 
 /**
  * Orquestra a sincronizacao bidirecional da entidade Cliente utilizando o canal Redis
- * {@code ordemsync:clientes}, a tabela local {@code EventoOutbox} e a tabela {@code MapeamentoId}
- * com verificacao de hash SHA-256 anti-loop.
+ * {@code ordemsync:clientes}, a tabela local {@code EventoOutbox}, a tabela {@code MapeamentoId}
+ * e o servico centralizado {@link AntiLoopHashService}.
  */
 public class SincronizadorCliente {
 
@@ -31,10 +31,11 @@ public class SincronizadorCliente {
     private final MapeamentoIdRepositorio mapeamentoRepositorio;
     private final PublicadorEventos publicador;
     private final DestinoApiCliente destinoApi;
+    private final AntiLoopHashService antiLoopService;
     private final ObjectMapper objectMapper;
 
     /**
-     * Inicializa o sincronizador com todos os colaboradores necessarios.
+     * Inicializa o sincronizador utilizando uma instancia padrao de {@link AntiLoopHashService}.
      *
      * @param clienteRepositorio    repositorio SQLite de clientes
      * @param outboxRepositorio     repositorio SQLite de eventos outbox
@@ -48,11 +49,33 @@ public class SincronizadorCliente {
             MapeamentoIdRepositorio mapeamentoRepositorio,
             PublicadorEventos publicador,
             DestinoApiCliente destinoApi) {
+        this(clienteRepositorio, outboxRepositorio, mapeamentoRepositorio, publicador, destinoApi,
+                new AntiLoopHashService());
+    }
+
+    /**
+     * Inicializa o sincronizador com todos os colaboradores e instancia compartilhada de {@link AntiLoopHashService}.
+     *
+     * @param clienteRepositorio    repositorio SQLite de clientes
+     * @param outboxRepositorio     repositorio SQLite de eventos outbox
+     * @param mapeamentoRepositorio repositorio SQLite de correlacao de IDs
+     * @param publicador            publicador de mensagens no canal Redis
+     * @param destinoApi            cliente HTTP para gravacao na {@code os-api}
+     * @param antiLoopService       servico centralizado de hash SHA-256 e bloqueio anti-loop
+     */
+    public SincronizadorCliente(
+            ClienteRepositorio clienteRepositorio,
+            OutboxRepositorio outboxRepositorio,
+            MapeamentoIdRepositorio mapeamentoRepositorio,
+            PublicadorEventos publicador,
+            DestinoApiCliente destinoApi,
+            AntiLoopHashService antiLoopService) {
         this.clienteRepositorio = clienteRepositorio;
         this.outboxRepositorio = outboxRepositorio;
         this.mapeamentoRepositorio = mapeamentoRepositorio;
         this.publicador = publicador;
         this.destinoApi = destinoApi;
+        this.antiLoopService = antiLoopService;
         this.objectMapper = new ObjectMapper();
     }
 
@@ -102,7 +125,7 @@ public class SincronizadorCliente {
     /**
      * Processa uma mensagem JSON recebida do canal {@value CanaisRedis#CANAL_CLIENTES}.
      * Aplica controle anti-loop comparando o hash SHA-256 recebido com o {@code ultimoHash}
-     * armazenado em {@link MapeamentoId}.
+     * armazenado em {@link MapeamentoId} e bloqueando retornos a propria origem.
      *
      * @param mensagemJson conteudo JSON de um {@link EventoCrud}
      * @return {@code true} se a mensagem produziu alteracao sincronizada, {@code false} se ignorada
@@ -134,10 +157,7 @@ public class SincronizadorCliente {
         Optional<MapeamentoId> existente = mapeamentoRepositorio.buscarPorEntidadeEIdSql(
                 ENTIDADE_CLIENTE, evento.getIdSql());
 
-        if (!OperacaoOutbox.EXCLUSAO.name().equals(evento.getOperacao())
-                && existente.isPresent()
-                && hash.equals(existente.get().getUltimoHash())
-                && existente.get().getIdMongo() != null) {
+        if (antiLoopService.deveBloquearEvento(evento, EventoCrud.ORIGEM_API, existente, hash)) {
             return false;
         }
 
@@ -147,6 +167,7 @@ public class SincronizadorCliente {
                 destinoApi.remover(idMongo);
                 mapeamentoRepositorio.registrarOuAtualizar(
                         ENTIDADE_CLIENTE, evento.getIdSql(), idMongo, "EXCLUIDO:" + hash);
+                antiLoopService.registrarProcessamento(evento, EventoCrud.ORIGEM_API, hash);
                 return true;
             }
             return false;
@@ -162,6 +183,7 @@ public class SincronizadorCliente {
 
         mapeamentoRepositorio.registrarOuAtualizar(
                 ENTIDADE_CLIENTE, evento.getIdSql(), idMongoConfirmado, hash);
+        antiLoopService.registrarProcessamento(evento, EventoCrud.ORIGEM_API, hash);
         return true;
     }
 
@@ -169,9 +191,7 @@ public class SincronizadorCliente {
         Optional<MapeamentoId> mapeamento = mapeamentoRepositorio.buscarPorEntidadeEIdMongo(
                 ENTIDADE_CLIENTE, evento.getIdMongo());
 
-        if (!OperacaoOutbox.EXCLUSAO.name().equals(evento.getOperacao())
-                && mapeamento.isPresent()
-                && hash.equals(mapeamento.get().getUltimoHash())) {
+        if (antiLoopService.deveBloquearEvento(evento, EventoCrud.ORIGEM_DESKTOP, mapeamento, hash)) {
             return false;
         }
 
@@ -181,6 +201,7 @@ public class SincronizadorCliente {
                 clienteRepositorio.removerPorId(idSql);
                 mapeamentoRepositorio.registrarOuAtualizar(
                         ENTIDADE_CLIENTE, idSql, evento.getIdMongo(), "EXCLUIDO:" + hash);
+                antiLoopService.registrarProcessamento(evento, EventoCrud.ORIGEM_DESKTOP, hash);
                 return true;
             }
             return false;
@@ -208,6 +229,7 @@ public class SincronizadorCliente {
 
         mapeamentoRepositorio.registrarOuAtualizar(
                 ENTIDADE_CLIENTE, persistido.getId(), evento.getIdMongo(), hash);
+        antiLoopService.registrarProcessamento(evento, EventoCrud.ORIGEM_DESKTOP, hash);
         return true;
     }
 }

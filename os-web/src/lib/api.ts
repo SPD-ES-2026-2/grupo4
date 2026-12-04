@@ -22,6 +22,131 @@ export interface ClienteRequisicao {
   endereco?: string;
 }
 
+export interface AtributoDinamico {
+  chave: string;
+  valor: string;
+  unidade?: string;
+}
+
+export interface FichaEletronico {
+  tipoFicha: "ELETRONICO";
+  numeroSerie?: string;
+  processador?: string;
+  memoriaRam?: string;
+  armazenamento?: string;
+  sistemaOperacional?: string;
+  voltagem?: string;
+  acessoriosEntregues?: string;
+  observacoesTecnicas?: string;
+}
+
+export interface FichaVeiculo {
+  tipoFicha: "VEICULO";
+  placa?: string;
+  chassi?: string;
+  anoFabricacao?: number | null;
+  quilometragem?: number | null;
+  combustivel?: string;
+  cor?: string;
+  observacoesTecnicas?: string;
+}
+
+export interface FichaPredialClimatizacao {
+  tipoFicha: "PREDIAL_CLIMATIZACAO";
+  capacidadeBtu?: number | null;
+  tensaoEletrica?: string;
+  tipoGasRefrigerante?: string;
+  localInstalacao?: string;
+  ambiente?: string;
+  pressaoTrabalho?: string;
+  observacoesTecnicas?: string;
+}
+
+export interface FichaServicoGeral {
+  tipoFicha: "SERVICO_GERAL";
+  atributos: AtributoDinamico[];
+  observacoesTecnicas?: string;
+}
+
+export type FichaTecnica =
+  | FichaEletronico
+  | FichaVeiculo
+  | FichaPredialClimatizacao
+  | FichaServicoGeral;
+
+export interface Ativo {
+  id: string;
+  idSql: number | null;
+  clienteId: string;
+  clienteIdSql: number | null;
+  categoria: string;
+  identificadorUnico: string;
+  marca: string;
+  modelo: string;
+  descricaoResumida: string;
+  fichaTecnica: FichaTecnica | null;
+  criadoEm: string;
+  atualizadoEm: string;
+}
+
+export interface AtivoRequisicao {
+  idSql?: number | null;
+  clienteId: string;
+  clienteIdSql?: number | null;
+  categoria: string;
+  identificadorUnico: string;
+  marca: string;
+  modelo: string;
+  descricaoResumida?: string;
+  fichaTecnica?: FichaTecnica | null;
+}
+
+export interface Tecnico {
+  id: string;
+  idSql: number | null;
+  nome: string;
+  especialidade: string;
+  registroProfissional: string;
+  ativo: boolean;
+  criadoEm: string;
+  atualizadoEm: string;
+}
+
+export interface TecnicoRequisicao {
+  idSql?: number | null;
+  nome: string;
+  especialidade: string;
+  registroProfissional: string;
+  ativo?: boolean;
+}
+
+export interface CampoTemplate {
+  chave: string;
+  rotulo: string;
+  unidade?: string;
+  obrigatorio: boolean;
+}
+
+export interface TemplateCategoria {
+  id: string;
+  codigoCategoria: string;
+  nomeExibicao: string;
+  descricao: string;
+  padraoSistema: boolean;
+  checklistInspecao: string[];
+  camposTecnicos: CampoTemplate[];
+  criadoEm: string;
+  atualizadoEm: string;
+}
+
+export interface TemplateCategoriaRequisicao {
+  codigoCategoria: string;
+  nomeExibicao: string;
+  descricao?: string;
+  checklistInspecao: string[];
+  camposTecnicos: CampoTemplate[];
+}
+
 export interface ProblemaApi {
   title?: string;
   detail?: string;
@@ -153,5 +278,106 @@ export async function atualizarCliente(
 export async function removerCliente(id: string): Promise<void> {
   return requisitar<void>(`/api/v1/clientes/${encodeURIComponent(id)}`, {
     method: "DELETE",
+  });
+}
+
+/**
+ * Lista ativos cadastrados na os-api com filtros opcionais por cliente, categoria e termo textual.
+ */
+export async function listarAtivos(filtros?: {
+  clienteId?: string;
+  categoria?: string;
+  termo?: string;
+}): Promise<Ativo[]> {
+  const params = new URLSearchParams();
+  if (filtros?.clienteId?.trim()) {
+    params.set("clienteId", filtros.clienteId.trim());
+  }
+  if (filtros?.categoria?.trim()) {
+    params.set("categoria", filtros.categoria.trim());
+  }
+  if (filtros?.termo?.trim()) {
+    params.set("termo", filtros.termo.trim());
+  }
+  const query = params.toString() ? `?${params.toString()}` : "";
+  return requisitar<Ativo[]>(`/api/v1/ativos${query}`);
+}
+
+/**
+ * Cadastra um novo ativo com ficha tecnica polimorfica na os-api.
+ */
+export async function criarAtivo(dados: AtivoRequisicao): Promise<Ativo> {
+  return requisitar<Ativo>("/api/v1/ativos", {
+    method: "POST",
+    body: JSON.stringify(dados),
+  });
+}
+
+/**
+ * Atualiza um ativo existente na os-api.
+ */
+export async function atualizarAtivo(
+  id: string,
+  dados: AtivoRequisicao,
+): Promise<Ativo> {
+  return requisitar<Ativo>(`/api/v1/ativos/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    body: JSON.stringify(dados),
+  });
+}
+
+/**
+ * Remove um ativo pelo identificador na os-api.
+ */
+export async function removerAtivo(id: string): Promise<void> {
+  return requisitar<void>(`/api/v1/ativos/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
+/**
+ * Lista tecnicos cadastrados na os-api com filtros opcionais.
+ */
+export async function listarTecnicos(filtros?: {
+  nome?: string;
+  apenasAtivos?: boolean;
+}): Promise<Tecnico[]> {
+  const params = new URLSearchParams();
+  if (filtros?.nome?.trim()) {
+    params.set("nome", filtros.nome.trim());
+  }
+  if (filtros?.apenasAtivos !== undefined) {
+    params.set("apenasAtivos", String(filtros.apenasAtivos));
+  }
+  const query = params.toString() ? `?${params.toString()}` : "";
+  return requisitar<Tecnico[]>(`/api/v1/tecnicos${query}`);
+}
+
+/**
+ * Cadastra um novo tecnico na os-api.
+ */
+export async function criarTecnico(dados: TecnicoRequisicao): Promise<Tecnico> {
+  return requisitar<Tecnico>("/api/v1/tecnicos", {
+    method: "POST",
+    body: JSON.stringify(dados),
+  });
+}
+
+/**
+ * Lista todos os templates de categoria (checklists e campos tecnicos por setor).
+ */
+export async function listarTemplatesCategoria(): Promise<TemplateCategoria[]> {
+  return requisitar<TemplateCategoria[]>("/api/v1/templates-categoria");
+}
+
+/**
+ * Cadastra um novo template de categoria customizado na os-api.
+ */
+export async function criarTemplateCategoria(
+  dados: TemplateCategoriaRequisicao,
+): Promise<TemplateCategoria> {
+  return requisitar<TemplateCategoria>("/api/v1/templates-categoria", {
+    method: "POST",
+    body: JSON.stringify(dados),
   });
 }

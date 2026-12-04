@@ -1,6 +1,8 @@
 package br.ufg.inf.ordemsync.desktop.controller;
 
+import br.ufg.inf.ordemsync.desktop.servico.AtivoDesktopService;
 import br.ufg.inf.ordemsync.desktop.servico.ClienteDesktopService;
+import br.ufg.inf.ordemsync.desktop.servico.TecnicoDesktopService;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.geometry.Pos;
@@ -31,7 +33,7 @@ public class PrincipalController {
     private Button btnClientes;
 
     @FXML
-    private Button btnEquipamentos;
+    private Button btnAtivos;
 
     @FXML
     private Button btnOrdens;
@@ -43,6 +45,8 @@ public class PrincipalController {
     private Button btnSincronizacao;
 
     private ClienteDesktopService clienteService;
+    private AtivoDesktopService ativoService;
+    private TecnicoDesktopService tecnicoService;
 
     /**
      * Construtor padrao instanciado pelo {@code FXMLLoader}.
@@ -54,9 +58,16 @@ public class PrincipalController {
      * Injeta os servicos de dominio e abre a tela inicial de clientes.
      *
      * @param clienteService servico de manutencao de clientes
+     * @param ativoService   servico de manutencao de ativos
+     * @param tecnicoService servico de manutencao de tecnicos
      */
-    public void configurarServicos(ClienteDesktopService clienteService) {
+    public void configurarServicos(
+            ClienteDesktopService clienteService,
+            AtivoDesktopService ativoService,
+            TecnicoDesktopService tecnicoService) {
         this.clienteService = clienteService;
+        this.ativoService = ativoService;
+        this.tecnicoService = tecnicoService;
         atualizarContadorOutbox();
         abrirClientes();
     }
@@ -83,14 +94,24 @@ public class PrincipalController {
     }
 
     /**
-     * Exibe tela reservada para o modulo de equipamentos (proxima fatia).
+     * Carrega a tela de cadastro e listagem de ativos vinculados a clientes.
      */
     @FXML
-    public void abrirEquipamentos() {
-        marcarBotaoAtivo(btnEquipamentos);
-        exibirPainelInformativo(
-                "Modulo de Equipamentos",
-                "O cadastro de equipamentos vinculados a clientes sera habilitado na proxima etapa do cronograma.");
+    public void abrirAtivos() {
+        marcarBotaoAtivo(btnAtivos);
+        try {
+            URL url = Objects.requireNonNull(
+                    getClass().getResource("/br/ufg/inf/ordemsync/desktop/ativos.fxml"),
+                    "Arquivo ativos.fxml nao encontrado");
+            FXMLLoader carregador = new FXMLLoader(url);
+            Node tela = carregador.load();
+
+            AtivoController controlador = carregador.getController();
+            controlador.configurar(ativoService, this::atualizarContadorOutbox);
+            areaConteudo.getChildren().setAll(tela);
+        } catch (IOException e) {
+            exibirPainelInformativo("Erro ao carregar tela", "Nao foi possivel abrir o modulo de ativos.");
+        }
     }
 
     /**
@@ -105,14 +126,24 @@ public class PrincipalController {
     }
 
     /**
-     * Exibe tela reservada para o modulo de tecnicos (proxima fatia).
+     * Carrega a tela de cadastro e gestao de tecnicos na area central.
      */
     @FXML
     public void abrirTecnicos() {
         marcarBotaoAtivo(btnTecnicos);
-        exibirPainelInformativo(
-                "Modulo de Tecnicos",
-                "O gerenciamento de tecnicos e especialidades sera disponibilizado nas proximas entregas.");
+        try {
+            URL url = Objects.requireNonNull(
+                    getClass().getResource("/br/ufg/inf/ordemsync/desktop/tecnicos.fxml"),
+                    "Arquivo tecnicos.fxml nao encontrado");
+            FXMLLoader carregador = new FXMLLoader(url);
+            Node tela = carregador.load();
+
+            TecnicoController controlador = carregador.getController();
+            controlador.configurar(tecnicoService, this::atualizarContadorOutbox);
+            areaConteudo.getChildren().setAll(tela);
+        } catch (IOException e) {
+            exibirPainelInformativo("Erro ao carregar tela", "Nao foi possivel abrir o modulo de tecnicos.");
+        }
     }
 
     /**
@@ -139,7 +170,7 @@ public class PrincipalController {
     }
 
     private void marcarBotaoAtivo(Button ativo) {
-        List<Button> botoes = List.of(btnClientes, btnEquipamentos, btnOrdens, btnTecnicos, btnSincronizacao);
+        List<Button> botoes = List.of(btnClientes, btnAtivos, btnOrdens, btnTecnicos, btnSincronizacao);
         for (Button botao : botoes) {
             botao.getStyleClass().remove("nav-button-ativo");
         }

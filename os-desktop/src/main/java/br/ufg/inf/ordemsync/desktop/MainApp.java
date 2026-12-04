@@ -1,10 +1,14 @@
 package br.ufg.inf.ordemsync.desktop;
 
 import br.ufg.inf.ordemsync.desktop.controller.PrincipalController;
+import br.ufg.inf.ordemsync.desktop.servico.AtivoDesktopService;
 import br.ufg.inf.ordemsync.desktop.servico.ClienteDesktopService;
+import br.ufg.inf.ordemsync.desktop.servico.TecnicoDesktopService;
+import br.ufg.inf.ordemsync.orm.AtivoRepositorio;
 import br.ufg.inf.ordemsync.orm.ClienteRepositorio;
 import br.ufg.inf.ordemsync.orm.Database;
 import br.ufg.inf.ordemsync.orm.OutboxRepositorio;
+import br.ufg.inf.ordemsync.orm.TecnicoRepositorio;
 import javafx.application.Application;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
@@ -41,8 +45,14 @@ public class MainApp extends Application {
         this.database = Database.abrirArquivo(caminhoBanco);
 
         ClienteRepositorio clienteRepositorio = new ClienteRepositorio(database.getConnectionSource());
+        AtivoRepositorio ativoRepositorio = new AtivoRepositorio(database.getConnectionSource());
+        TecnicoRepositorio tecnicoRepositorio = new TecnicoRepositorio(database.getConnectionSource());
         OutboxRepositorio outboxRepositorio = new OutboxRepositorio(database.getConnectionSource());
+
         ClienteDesktopService clienteService = new ClienteDesktopService(clienteRepositorio, outboxRepositorio);
+        AtivoDesktopService ativoService = new AtivoDesktopService(
+                ativoRepositorio, clienteRepositorio, outboxRepositorio);
+        TecnicoDesktopService tecnicoService = new TecnicoDesktopService(tecnicoRepositorio, outboxRepositorio);
 
         URL fxmlUrl = Objects.requireNonNull(
                 getClass().getResource("/br/ufg/inf/ordemsync/desktop/principal.fxml"),
@@ -51,7 +61,7 @@ public class MainApp extends Application {
         Parent raiz = carregador.load();
 
         PrincipalController controlador = carregador.getController();
-        controlador.configurarServicos(clienteService);
+        controlador.configurarServicos(clienteService, ativoService, tecnicoService);
 
         Scene cena = new Scene(raiz, 1180, 740);
         URL cssUrl = Objects.requireNonNull(

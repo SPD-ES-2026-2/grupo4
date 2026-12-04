@@ -1,0 +1,115 @@
+@startuml classes-orm
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam linetype ortho
+
+title OrdemSync — Diagrama de Classes Relacional (SQLite / ORMLite)
+
+package "br.ufg.inf.ordemsync.orm" {
+
+    enum CategoriaAtivo {
+        ELETRONICO
+        VEICULO
+        PREDIAL_CLIMATIZACAO
+        SERVICO_GERAL
+        --
+        - descricao : String
+        + getDescricao() : String
+    }
+
+    enum OperacaoOutbox {
+        CRIACAO
+        ATUALIZACAO
+        EXCLUSAO
+    }
+
+    enum StatusEnvioOutbox {
+        PENDENTE
+        ENVIADO
+        ERRO
+    }
+
+    class Cliente <<@DatabaseTable("clientes")>> {
+        - id : Integer <<PK>>
+        - nome : String
+        - documento : String <<UNIQUE>>
+        - telefone : String
+        - email : String
+        - endereco : String
+        - criadoEm : String
+    }
+
+    class Ativo <<@DatabaseTable("ativos")>> {
+        - id : Integer <<PK>>
+        - cliente : Cliente <<FK cliente_id>>
+        - categoria : CategoriaAtivo
+        - identificadorUnico : String <<UNIQUE>>
+        - marca : String
+        - modelo : String
+        - descricaoResumida : String
+        - criadoEm : String
+    }
+
+    class Tecnico <<@DatabaseTable("tecnicos")>> {
+        - id : Integer <<PK>>
+        - nome : String
+        - especialidade : String
+        - registroProfissional : String <<UNIQUE>>
+        - ativo : boolean
+        - criadoEm : String
+    }
+
+    class EventoOutbox <<@DatabaseTable("eventos_outbox")>> {
+        - id : Integer <<PK>>
+        - entidade : String
+        - idEntidade : Integer
+        - operacao : OperacaoOutbox
+        - payloadJson : String
+        - statusEnvio : StatusEnvioOutbox
+        - tentativas : int
+        - criadoEm : String
+    }
+
+    abstract class RepositorioGenerico<T, ID> {
+        + criar(entidade : T) : T
+        + atualizar(entidade : T) : T
+        + salvar(entidade : T) : T
+        + buscarPorId(id : ID) : Optional<T>
+        + listarTodos() : List<T>
+        + removerPorId(id : ID) : boolean
+        + contar() : long
+    }
+
+    class ClienteRepositorio
+    class AtivoRepositorio
+    class TecnicoRepositorio
+    class OutboxRepositorio
+}
+
+package "br.ufg.inf.ordemsync.integrador.mapeamento" {
+    class MapeamentoId <<@DatabaseTable("mapeamento_ids")>> {
+        - id : Integer <<PK>>
+        - entidade : String
+        - idSql : Integer
+        - idMongo : String
+        - ultimoHash : String
+        - sincronizadoEm : String
+    }
+}
+
+Cliente "1" -- "0..*" Ativo : possui >
+Ativo --> CategoriaAtivo : classifica-se como
+EventoOutbox --> OperacaoOutbox
+EventoOutbox --> StatusEnvioOutbox
+
+RepositorioGenerico <|-- ClienteRepositorio
+RepositorioGenerico <|-- AtivoRepositorio
+RepositorioGenerico <|-- TecnicoRepositorio
+RepositorioGenerico <|-- OutboxRepositorio
+
+ClienteRepositorio ..> Cliente
+AtivoRepositorio ..> Ativo
+TecnicoRepositorio ..> Tecnico
+OutboxRepositorio ..> EventoOutbox
+
+@enduml

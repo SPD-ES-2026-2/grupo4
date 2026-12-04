@@ -13,21 +13,11 @@ interface ItemMenu {
 const ITENS_MENU: ItemMenu[] = [
   { rotulo: "Painel", href: "/", habilitado: true },
   { rotulo: "Clientes", href: "/clientes", habilitado: true },
-  {
-    rotulo: "Equipamentos",
-    href: "/equipamentos",
-    habilitado: false,
-    etiqueta: "Em breve",
-  },
+  { rotulo: "Ativos", href: "/ativos", habilitado: true },
+  { rotulo: "Templates", href: "/templates", habilitado: true },
   {
     rotulo: "Ordens de Servico",
     href: "/ordens",
-    habilitado: false,
-    etiqueta: "Em breve",
-  },
-  {
-    rotulo: "Tecnicos",
-    href: "/tecnicos",
     habilitado: false,
     etiqueta: "Em breve",
   },
@@ -50,7 +40,10 @@ export function BarraLateral() {
           </Link>
         </div>
 
-        <nav aria-label="Navegacao principal" className="mt-5 flex flex-row gap-2 overflow-x-auto md:flex-col">
+        <nav
+          aria-label="Navegacao principal"
+          className="mt-5 flex flex-row gap-2 overflow-x-auto md:flex-col"
+        >
           {ITENS_MENU.map((item) => {
             const ativo =
               item.href === "/"
@@ -92,7 +85,9 @@ export function BarraLateral() {
 
       <div className="hidden border-t border-slate-800 p-4 md:block">
         <div className="rounded-md bg-slate-800/80 px-3 py-2.5 text-xs text-slate-300">
-          <p className="font-semibold text-slate-100">Integracao MongoDB + Redis</p>
+          <p className="font-semibold text-slate-100">
+            Integracao MongoDB + Redis
+          </p>
           <p className="mt-0.5 font-mono text-[11px] text-sky-400">
             API REST v1
           </p>
