@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.TextArea?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.VBox?>
+
+<VBox xmlns="http://javafx.com/javafx/21"
+      xmlns:fx="http://javafx.com/fxml/1"
+      fx:controller="br.ufg.inf.ordemsync.desktop.controller.LaudoTecnicoModalController"
+      spacing="12"
+      prefWidth="560"
+      styleClass="painel-central">
+
+    <padding>
+        <Insets top="20" right="22" bottom="20" left="22"/>
+    </padding>
+
+    <VBox spacing="2">
+        <Label text="Laudo Tecnico (1:1)" styleClass="titulo-pagina"/>
+        <Label fx:id="rotuloCabecalhoOs" text="OS-2026-0001" styleClass="subtitulo-pagina"/>
+    </VBox>
+
+    <VBox spacing="4">
+        <Label text="Diagnostico tecnico *" styleClass="rotulo-campo"/>
+        <TextArea fx:id="campoDiagnostico" prefRowCount="3" wrapText="true"
+                  promptText="Descreva os achados da avaliacao tecnica..." styleClass="campo-texto"/>
+    </VBox>
+
+    <VBox spacing="4">
+        <Label text="Causa raiz *" styleClass="rotulo-campo"/>
+        <TextArea fx:id="campoCausaRaiz" prefRowCount="2" wrapText="true"
+                  promptText="Informe o motivo raiz identificado..." styleClass="campo-texto"/>
+    </VBox>
+
+    <VBox spacing="4">
+        <Label text="Solucao aplicada *" styleClass="rotulo-campo"/>
+        <TextArea fx:id="campoSolucao" prefRowCount="3" wrapText="true"
+                  promptText="Detalhe o reparo, substituicao ou procedimento executado..." styleClass="campo-texto"/>
+    </VBox>
+
+    <HBox spacing="12" alignment="CENTER_LEFT">
+        <VBox spacing="4" prefWidth="180">
+            <Label text="Garantia (dias) *" styleClass="rotulo-campo"/>
+            <TextField fx:id="campoGarantiaDias" promptText="90" styleClass="campo-texto"/>
+        </VBox>
+        <Region HBox.hgrow="ALWAYS"/>
+    </HBox>
+
+    <VBox spacing="4">
+        <Label text="Observacoes e recomendacoes" styleClass="rotulo-campo"/>
+        <TextArea fx:id="campoObservacoes" prefRowCount="2" wrapText="true"
+                  promptText="Cuidados pos-manutencao ou notas adicionais" styleClass="campo-texto"/>
+    </VBox>
+
+    <Label fx:id="rotuloFeedback" wrapText="true" minHeight="22"/>
+
+    <HBox spacing="10" alignment="CENTER_RIGHT">
+        <Button text="Cancelar" onAction="#fecharModal" styleClass="botao-secundario"/>
+        <Button text="Salvar Laudo Tecnico" onAction="#salvarLaudo" styleClass="botao-primario"/>
+    </HBox>
+</VBox>

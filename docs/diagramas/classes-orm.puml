@@ -17,6 +17,26 @@ package "br.ufg.inf.ordemsync.orm" {
         + getDescricao() : String
     }
 
+    enum StatusOrdemServico {
+        ABERTA
+        EM_DIAGNOSTICO
+        AGUARDANDO_APROVACAO
+        EM_EXECUCAO
+        CONCLUIDA
+        CANCELADA
+        --
+        + obterProximosStatusPermitidos() : Set<StatusOrdemServico>
+        + podeTransicionarPara(destino : StatusOrdemServico) : boolean
+        + validarTransicaoPara(destino : StatusOrdemServico) : void
+    }
+
+    enum PrioridadeOS {
+        BAIXA
+        NORMAL
+        ALTA
+        URGENTE
+    }
+
     enum OperacaoOutbox {
         CRIACAO
         ATUALIZACAO
@@ -59,6 +79,36 @@ package "br.ufg.inf.ordemsync.orm" {
         - criadoEm : String
     }
 
+    class OrdemServico <<@DatabaseTable("ordens_servico")>> {
+        - id : Integer <<PK>>
+        - protocolo : String <<UNIQUE>>
+        - cliente : Cliente <<FK cliente_id>>
+        - ativo : Ativo <<FK ativo_id>>
+        - tecnico : Tecnico <<FK tecnico_id>>
+        - status : StatusOrdemServico
+        - prioridade : PrioridadeOS
+        - titulo : String
+        - problemaRelatado : String
+        - observacoes : String
+        - valorEstimado : Double
+        - abertaEm : String
+        - atualizadaEm : String
+        - concluidaEm : String
+        + transicionarStatus(novoStatus : StatusOrdemServico) : void
+    }
+
+    class LaudoTecnico <<@DatabaseTable("laudos_tecnicos")>> {
+        - id : Integer <<PK>>
+        - ordemServico : OrdemServico <<FK UNIQUE ordem_servico_id>>
+        - diagnostico : String
+        - causaRaiz : String
+        - solucao : String
+        - garantiaDias : int
+        - observacoes : String
+        - emitidoEm : String
+        - atualizadoEm : String
+    }
+
     class EventoOutbox <<@DatabaseTable("eventos_outbox")>> {
         - id : Integer <<PK>>
         - entidade : String
@@ -83,6 +133,8 @@ package "br.ufg.inf.ordemsync.orm" {
     class ClienteRepositorio
     class AtivoRepositorio
     class TecnicoRepositorio
+    class OrdemServicoRepositorio
+    class LaudoTecnicoRepositorio
     class OutboxRepositorio
 }
 
@@ -98,18 +150,22 @@ package "br.ufg.inf.ordemsync.integrador.mapeamento" {
 }
 
 Cliente "1" -- "0..*" Ativo : possui >
-Ativo --> CategoriaAtivo : classifica-se como
+Cliente "1" -- "0..*" OrdemServico : solicita >
+Ativo "1" -- "0..*" OrdemServico : recebe >
+Tecnico "0..1" -- "0..*" OrdemServico : executa >
+OrdemServico "1" -- "0..1" LaudoTecnico : possui (1:1 unico) >
+
+Ativo --> CategoriaAtivo
+OrdemServico --> StatusOrdemServico
+OrdemServico --> PrioridadeOS
 EventoOutbox --> OperacaoOutbox
 EventoOutbox --> StatusEnvioOutbox
 
 RepositorioGenerico <|-- ClienteRepositorio
 RepositorioGenerico <|-- AtivoRepositorio
 RepositorioGenerico <|-- TecnicoRepositorio
+RepositorioGenerico <|-- OrdemServicoRepositorio
+RepositorioGenerico <|-- LaudoTecnicoRepositorio
 RepositorioGenerico <|-- OutboxRepositorio
-
-ClienteRepositorio ..> Cliente
-AtivoRepositorio ..> Ativo
-TecnicoRepositorio ..> Tecnico
-OutboxRepositorio ..> EventoOutbox
 
 @enduml

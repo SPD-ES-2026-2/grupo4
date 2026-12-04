@@ -2,6 +2,7 @@ package br.ufg.inf.ordemsync.desktop.controller;
 
 import br.ufg.inf.ordemsync.desktop.servico.AtivoDesktopService;
 import br.ufg.inf.ordemsync.desktop.servico.ClienteDesktopService;
+import br.ufg.inf.ordemsync.desktop.servico.OrdemServicoDesktopService;
 import br.ufg.inf.ordemsync.desktop.servico.TecnicoDesktopService;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
@@ -47,6 +48,7 @@ public class PrincipalController {
     private ClienteDesktopService clienteService;
     private AtivoDesktopService ativoService;
     private TecnicoDesktopService tecnicoService;
+    private OrdemServicoDesktopService ordemServicoService;
 
     /**
      * Construtor padrao instanciado pelo {@code FXMLLoader}.
@@ -55,21 +57,28 @@ public class PrincipalController {
     }
 
     /**
-     * Injeta os servicos de dominio e abre a tela inicial de clientes.
+     * Injeta os servicos de dominio e abre a tela principal de ordens de servico.
      *
-     * @param clienteService servico de manutencao de clientes
-     * @param ativoService   servico de manutencao de ativos
-     * @param tecnicoService servico de manutencao de tecnicos
+     * @param clienteService      servico de manutencao de clientes
+     * @param ativoService        servico de manutencao de ativos
+     * @param tecnicoService      servico de manutencao de tecnicos
+     * @param ordemServicoService servico de manutencao de ordens de servico e laudos 1:1
      */
     public void configurarServicos(
             ClienteDesktopService clienteService,
             AtivoDesktopService ativoService,
-            TecnicoDesktopService tecnicoService) {
+            TecnicoDesktopService tecnicoService,
+            OrdemServicoDesktopService ordemServicoService) {
         this.clienteService = clienteService;
         this.ativoService = ativoService;
         this.tecnicoService = tecnicoService;
+        this.ordemServicoService = ordemServicoService;
         atualizarContadorOutbox();
-        abrirClientes();
+        if (ordemServicoService != null) {
+            abrirOrdens();
+        } else {
+            abrirClientes();
+        }
     }
 
     /**
@@ -115,14 +124,24 @@ public class PrincipalController {
     }
 
     /**
-     * Exibe tela reservada para o modulo de ordens de servico (proxima fatia).
+     * Carrega a tela principal de gestao de ordens de servico e laudos tecnicos 1:1.
      */
     @FXML
     public void abrirOrdens() {
         marcarBotaoAtivo(btnOrdens);
-        exibirPainelInformativo(
-                "Modulo de Ordens de Servico",
-                "A abertura de OS, diagnostico, orcamento e historico de status sera integrada nas proximas entregas.");
+        try {
+            URL url = Objects.requireNonNull(
+                    getClass().getResource("/br/ufg/inf/ordemsync/desktop/ordens_servico.fxml"),
+                    "Arquivo ordens_servico.fxml nao encontrado");
+            FXMLLoader carregador = new FXMLLoader(url);
+            Node tela = carregador.load();
+
+            OrdemServicoController controlador = carregador.getController();
+            controlador.configurar(ordemServicoService, this::atualizarContadorOutbox);
+            areaConteudo.getChildren().setAll(tela);
+        } catch (IOException e) {
+            exibirPainelInformativo("Erro ao carregar tela", "Nao foi possivel abrir o modulo de ordens de servico.");
+        }
     }
 
     /**

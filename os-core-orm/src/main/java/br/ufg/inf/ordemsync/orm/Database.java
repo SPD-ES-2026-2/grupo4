@@ -1,6 +1,7 @@
 package br.ufg.inf.ordemsync.orm;
 
 import com.j256.ormlite.jdbc.JdbcConnectionSource;
+import com.j256.ormlite.misc.TransactionManager;
 import com.j256.ormlite.support.ConnectionSource;
 import com.j256.ormlite.support.DatabaseConnection;
 import com.j256.ormlite.table.TableUtils;
@@ -9,6 +10,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
+import java.util.concurrent.Callable;
 
 /**
  * Gerencia a conexao JDBC com o banco de dados SQLite e a criacao automatica do esquema via ORMLite.
@@ -77,7 +79,32 @@ public class Database implements AutoCloseable {
      * @throws PersistenciaException caso ocorra erro SQL na criacao das tabelas
      */
     public void inicializarEsquemaPadrao() {
-        criarTabelas(Cliente.class, Ativo.class, Tecnico.class, EventoOutbox.class);
+        criarTabelas(
+                Cliente.class,
+                Ativo.class,
+                Tecnico.class,
+                OrdemServico.class,
+                LaudoTecnico.class,
+                EventoOutbox.class);
+    }
+
+    /**
+     * Executa um bloco de operacoes de persistencia de forma atomica dentro de uma transacao SQLite.
+     *
+     * @param operacao bloco a ser executado sob controle transacional
+     * @param <T>      tipo do retorno da operacao
+     * @return resultado retornado pelo bloco
+     * @throws PersistenciaException caso ocorra erro SQL durante a transacao
+     */
+    public <T> T executarEmTransacao(Callable<T> operacao) {
+        try {
+            return TransactionManager.callInTransaction(connectionSource, operacao);
+        } catch (SQLException e) {
+            if (e.getCause() instanceof RuntimeException runtime) {
+                throw runtime;
+            }
+            throw new PersistenciaException("Falha ao executar transacao no SQLite", e);
+        }
     }
 
     /**

@@ -3,7 +3,7 @@ skinparam classAttributeIconSize 0
 skinparam shadowing false
 skinparam linetype ortho
 
-title OrdemSync — Modelagem Documental ODM (MongoDB + Polimorfismo @TypeAlias)
+title OrdemSync — Modelagem Documental ODM (MongoDB + Polimorfismo @TypeAlias + Schema v2)
 
 package "br.ufg.inf.ordemsync.api.modelo" {
 
@@ -15,23 +15,17 @@ package "br.ufg.inf.ordemsync.api.modelo" {
         - telefone : String
         - email : String
         - endereco : String
-        - criadoEm : Instant
-        - atualizadoEm : Instant
     }
 
     class AtivoDocumento <<@Document("ativos") @TypeAlias("ativo")>> {
         - id : String <<@Id>>
         - idSql : Integer
         - clienteId : String <<@Indexed>>
-        - clienteIdSql : Integer
         - categoria : String
         - identificadorUnico : String <<@Indexed(unique=true)>>
         - marca : String
         - modelo : String
-        - descricaoResumida : String
         - fichaTecnica : FichaTecnicaBase
-        - criadoEm : Instant
-        - atualizadoEm : Instant
     }
 
     class TecnicoDocumento <<@Document("tecnicos") @TypeAlias("tecnico")>> {
@@ -41,20 +35,88 @@ package "br.ufg.inf.ordemsync.api.modelo" {
         - especialidade : String
         - registroProfissional : String <<@Indexed(unique=true)>>
         - ativo : boolean
-        - criadoEm : Instant
+    }
+
+    class OrdemServicoDocumento <<@Document("ordens_servico") @TypeAlias("ordem_servico")>> {
+        - id : String <<@Id>>
+        - idSql : Integer
+        - protocolo : String <<@Indexed(unique=true)>>
+        - status : StatusOrdemServico <<@Indexed>>
+        - prioridade : PrioridadeOS
+        - categoria : String <<@Indexed>>
+        - titulo : String
+        - problemaRelatado : String
+        - valorEstimado : BigDecimal
+        - cliente : ClienteResumo
+        - ativo : AtivoResumo
+        - tecnico : TecnicoResumo
+        - fichaTecnica : FichaTecnicaBase
+        - laudoTecnico : LaudoTecnicoEmbutido
+        - linhaDoTempo : List<EventoLinhaTempo>
+        - versaoSchema : int = 2
+        - abertaEm : Instant
+        - atualizadaEm : Instant
+        - concluidaEm : Instant
+    }
+
+    class ClienteResumo <<Extended Reference>> {
+        - id : String
+        - idSql : Integer
+        - nome : String
+        - documento : String
+        - telefone : String
+    }
+
+    class AtivoResumo <<Extended Reference>> {
+        - id : String
+        - idSql : Integer
+        - categoria : String
+        - identificadorUnico : String
+        - marca : String
+        - modelo : String
+    }
+
+    class TecnicoResumo <<Extended Reference>> {
+        - id : String
+        - idSql : Integer
+        - nome : String
+        - especialidade : String
+        - registroProfissional : String
+    }
+
+    class LaudoTecnicoEmbutido <<Embutido 1:1>> {
+        - diagnostico : String
+        - causaRaiz : String
+        - solucao : String
+        - garantiaDias : Integer
+        - observacoes : String
+        - emitidoEm : Instant
         - atualizadoEm : Instant
+    }
+
+    class EventoLinhaTempo <<Embutido>> {
+        - instante : Instant
+        - tipo : String
+        - statusAnterior : String
+        - statusNovo : String
+        - descricao : String
+        - autor : String
+    }
+
+    class MigradorSchemaOS <<AbstractMongoEventListener>> {
+        + onAfterLoad(event : AfterLoadEvent) : void
+        + onAfterConvert(event : AfterConvertEvent) : void
+        + migrarDocumentoBson(bson : Document) : Document
+        + migrarSeNecessario(documento : OrdemServicoDocumento) : OrdemServicoDocumento
     }
 
     class TemplateCategoriaDocumento <<@Document("templates_categoria") @TypeAlias("template_categoria")>> {
         - id : String <<@Id>>
         - codigoCategoria : String <<@Indexed(unique=true)>>
         - nomeExibicao : String
-        - descricao : String
         - padraoSistema : boolean
         - checklistInspecao : List<String>
         - camposTecnicos : List<CampoTemplate>
-        - criadoEm : Instant
-        - atualizadoEm : Instant
     }
 
     class CampoTemplate <<Embutido>> {
@@ -108,11 +170,17 @@ package "br.ufg.inf.ordemsync.api.modelo" {
     }
 }
 
-ClienteDocumento "1" <-- "0..*" AtivoDocumento : clienteId (referencia)
-AtivoDocumento *-- "0..1" FichaTecnicaBase : fichaTecnica (embutida)
-AtivoDocumento ..> TemplateCategoriaDocumento : categoria -> codigoCategoria
-TemplateCategoriaDocumento *-- "0..*" CampoTemplate : camposTecnicos
+ClienteDocumento "1" <-- "0..*" AtivoDocumento : clienteId
+AtivoDocumento *-- "0..1" FichaTecnicaBase : fichaTecnica
+OrdemServicoDocumento *-- "1" ClienteResumo : cliente
+OrdemServicoDocumento *-- "1" AtivoResumo : ativo
+OrdemServicoDocumento *-- "0..1" TecnicoResumo : tecnico
+OrdemServicoDocumento *-- "0..1" FichaTecnicaBase : fichaTecnica
+OrdemServicoDocumento *-- "0..1" LaudoTecnicoEmbutido : laudoTecnico
+OrdemServicoDocumento *-- "0..*" EventoLinhaTempo : linhaDoTempo
+MigradorSchemaOS ..> OrdemServicoDocumento : migra v1 -> v2 na leitura
 
+TemplateCategoriaDocumento *-- "0..*" CampoTemplate : camposTecnicos
 FichaTecnicaBase <|-- FichaEletronico
 FichaTecnicaBase <|-- FichaVeiculo
 FichaTecnicaBase <|-- FichaPredialClimatizacao

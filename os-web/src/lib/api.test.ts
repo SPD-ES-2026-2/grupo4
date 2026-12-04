@@ -1,12 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  atualizarFichaTecnicaOS,
+  atualizarStatusOS,
+  buscarOrdemServicoPorProtocolo,
   criarAtivo,
   criarCliente,
+  criarOrdemServico,
   criarTemplateCategoria,
   ErroApi,
   formatarMoedaBrl,
   listarAtivos,
   listarClientes,
+  listarOrdensServico,
   listarTemplatesCategoria,
 } from "./api";
 
@@ -194,5 +199,108 @@ describe("Cliente HTTP de os-web (api.ts)", () => {
     });
     expect(novo.padraoSistema).toBe(false);
     expect(novo.codigoCategoria).toBe("ENERGIA_SOLAR");
+  });
+
+  it("deve consultar, criar, atualizar ficha tecnica e transicionar status de OS em /api/v1/ordens-servico", async () => {
+    const osBase = {
+      id: "os-1",
+      idSql: null,
+      protocolo: "OS-2026-0001",
+      status: "ABERTA",
+      prioridade: "ALTA",
+      categoria: "SERVICO_GERAL",
+      titulo: "Calibracao de inversor",
+      problemaRelatado: "Leitura oscilando",
+      observacoes: "",
+      valorEstimado: 450,
+      cliente: { id: "cli-1", nome: "Mariana Souza", documento: "123.456.789-00" },
+      ativo: { id: "atv-1", categoria: "SERVICO_GERAL", marca: "WEG", modelo: "SIW300" },
+      tecnico: null,
+      fichaTecnica: {
+        tipoFicha: "SERVICO_GERAL",
+        atributos: [{ chave: "potencia", valor: "5.5", unidade: "kWp" }],
+      },
+      laudoTecnico: null,
+      linhaDoTempo: [],
+      versaoSchema: 2,
+      abertaEm: "2026-12-03T12:00:00Z",
+      atualizadaEm: "2026-12-03T12:00:00Z",
+      concluidaEm: null,
+    };
+
+    const mockFetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([osBase]), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(osBase), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(osBase), {
+          status: 201,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(osBase), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ ...osBase, status: "EM_DIAGNOSTICO" }),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          },
+        ),
+      );
+
+    const lista = await listarOrdensServico({
+      categoria: "SERVICO_GERAL",
+      protocolo: "OS-2026",
+    });
+    expect(lista).toHaveLength(1);
+    expect(lista[0].versaoSchema).toBe(2);
+    expect(mockFetch).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining(
+        "/api/v1/ordens-servico?categoria=SERVICO_GERAL&protocolo=OS-2026",
+      ),
+      expect.any(Object),
+    );
+
+    const porProto = await buscarOrdemServicoPorProtocolo("OS-2026-0001");
+    expect(porProto.protocolo).toBe("OS-2026-0001");
+
+    const criada = await criarOrdemServico({
+      clienteId: "cli-1",
+      ativoId: "atv-1",
+      titulo: "Calibracao de inversor",
+      problemaRelatado: "Leitura oscilando",
+    });
+    expect(criada.id).toBe("os-1");
+
+    await atualizarFichaTecnicaOS("os-1", {
+      categoria: "SERVICO_GERAL",
+      fichaTecnica: {
+        tipoFicha: "SERVICO_GERAL",
+        atributos: [{ chave: "potencia", valor: "5.5", unidade: "kWp" }],
+      },
+    });
+
+    const movida = await atualizarStatusOS("os-1", {
+      status: "EM_DIAGNOSTICO",
+      observacao: "Iniciado",
+    });
+    expect(movida.status).toBe("EM_DIAGNOSTICO");
   });
 });

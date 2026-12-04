@@ -147,6 +147,115 @@ export interface TemplateCategoriaRequisicao {
   camposTecnicos: CampoTemplate[];
 }
 
+export type StatusOrdemServico =
+  | "ABERTA"
+  | "EM_DIAGNOSTICO"
+  | "AGUARDANDO_APROVACAO"
+  | "EM_EXECUCAO"
+  | "CONCLUIDA"
+  | "CANCELADA";
+
+export type PrioridadeOS = "BAIXA" | "NORMAL" | "ALTA" | "URGENTE";
+
+export interface ClienteResumo {
+  id?: string | null;
+  idSql?: number | null;
+  nome: string;
+  documento?: string | null;
+  telefone?: string | null;
+}
+
+export interface AtivoResumo {
+  id?: string | null;
+  idSql?: number | null;
+  categoria?: string | null;
+  identificadorUnico?: string | null;
+  marca?: string | null;
+  modelo?: string | null;
+}
+
+export interface TecnicoResumo {
+  id?: string | null;
+  idSql?: number | null;
+  nome?: string | null;
+  especialidade?: string | null;
+  registroProfissional?: string | null;
+}
+
+export interface LaudoTecnicoEmbutido {
+  diagnostico: string;
+  causaRaiz: string;
+  solucao: string;
+  garantiaDias: number;
+  observacoes?: string;
+  emitidoEm?: string | null;
+  atualizadoEm?: string | null;
+}
+
+export interface EventoLinhaTempo {
+  instante: string;
+  tipo: string;
+  statusAnterior?: string | null;
+  statusNovo?: string | null;
+  descricao: string;
+  autor?: string | null;
+}
+
+export interface OrdemServico {
+  id: string;
+  idSql: number | null;
+  protocolo: string;
+  status: StatusOrdemServico;
+  prioridade: PrioridadeOS;
+  categoria: string;
+  titulo: string;
+  problemaRelatado: string;
+  observacoes: string;
+  valorEstimado: number;
+  cliente: ClienteResumo | null;
+  ativo: AtivoResumo | null;
+  tecnico: TecnicoResumo | null;
+  fichaTecnica: FichaTecnica | null;
+  laudoTecnico: LaudoTecnicoEmbutido | null;
+  linhaDoTempo: EventoLinhaTempo[];
+  versaoSchema: number;
+  abertaEm: string;
+  atualizadaEm: string;
+  concluidaEm: string | null;
+}
+
+export interface OrdemServicoRequisicao {
+  idSql?: number | null;
+  protocolo?: string;
+  clienteId?: string;
+  ativoId?: string;
+  tecnicoId?: string;
+  cliente?: ClienteResumo | null;
+  ativo?: AtivoResumo | null;
+  tecnico?: TecnicoResumo | null;
+  categoria?: string;
+  status?: StatusOrdemServico;
+  prioridade?: PrioridadeOS;
+  titulo: string;
+  problemaRelatado: string;
+  observacoes?: string;
+  valorEstimado?: number;
+  fichaTecnica?: FichaTecnica | null;
+  laudoTecnico?: LaudoTecnicoEmbutido | null;
+}
+
+export interface AtualizarFichaTecnicaRequisicao {
+  fichaTecnica: FichaTecnica;
+  categoria?: string;
+  autor?: string;
+}
+
+export interface AtualizarStatusOSRequisicao {
+  status: StatusOrdemServico;
+  observacao?: string;
+  autor?: string;
+}
+
 export interface ProblemaApi {
   title?: string;
   detail?: string;
@@ -379,5 +488,118 @@ export async function criarTemplateCategoria(
   return requisitar<TemplateCategoria>("/api/v1/templates-categoria", {
     method: "POST",
     body: JSON.stringify(dados),
+  });
+}
+
+/**
+ * Lista ordens de servico cadastradas na os-api com filtros opcionais por status, categoria e protocolo.
+ */
+export async function listarOrdensServico(filtros?: {
+  status?: StatusOrdemServico;
+  categoria?: string;
+  protocolo?: string;
+}): Promise<OrdemServico[]> {
+  const params = new URLSearchParams();
+  if (filtros?.status) {
+    params.set("status", filtros.status);
+  }
+  if (filtros?.categoria?.trim()) {
+    params.set("categoria", filtros.categoria.trim());
+  }
+  if (filtros?.protocolo?.trim()) {
+    params.set("protocolo", filtros.protocolo.trim());
+  }
+  const query = params.toString() ? `?${params.toString()}` : "";
+  return requisitar<OrdemServico[]>(`/api/v1/ordens-servico${query}`);
+}
+
+/**
+ * Consulta uma ordem de servico especifica pelo ID no MongoDB.
+ */
+export async function buscarOrdemServicoPorId(
+  id: string,
+): Promise<OrdemServico> {
+  return requisitar<OrdemServico>(
+    `/api/v1/ordens-servico/${encodeURIComponent(id)}`,
+  );
+}
+
+/**
+ * Consulta uma ordem de servico pelo seu protocolo unico (ex.: OS-2026-0001).
+ */
+export async function buscarOrdemServicoPorProtocolo(
+  codigo: string,
+): Promise<OrdemServico> {
+  return requisitar<OrdemServico>(
+    `/api/v1/ordens-servico/protocolo/${encodeURIComponent(codigo.trim())}`,
+  );
+}
+
+/**
+ * Abre uma nova ordem de servico na os-api.
+ */
+export async function criarOrdemServico(
+  dados: OrdemServicoRequisicao,
+): Promise<OrdemServico> {
+  return requisitar<OrdemServico>("/api/v1/ordens-servico", {
+    method: "POST",
+    body: JSON.stringify(dados),
+  });
+}
+
+/**
+ * Atualiza integralmente uma ordem de servico existente (incluindo laudo tecnico 1:1).
+ */
+export async function atualizarOrdemServico(
+  id: string,
+  dados: OrdemServicoRequisicao,
+): Promise<OrdemServico> {
+  return requisitar<OrdemServico>(
+    `/api/v1/ordens-servico/${encodeURIComponent(id)}`,
+    {
+      method: "PUT",
+      body: JSON.stringify(dados),
+    },
+  );
+}
+
+/**
+ * Atualiza parcialmente a ficha tecnica polimorfica de uma ordem de servico.
+ */
+export async function atualizarFichaTecnicaOS(
+  id: string,
+  dados: AtualizarFichaTecnicaRequisicao,
+): Promise<OrdemServico> {
+  return requisitar<OrdemServico>(
+    `/api/v1/ordens-servico/${encodeURIComponent(id)}/ficha-tecnica`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(dados),
+    },
+  );
+}
+
+/**
+ * Transiciona o status de uma ordem de servico respeitando a maquina de estados na API.
+ */
+export async function atualizarStatusOS(
+  id: string,
+  dados: AtualizarStatusOSRequisicao,
+): Promise<OrdemServico> {
+  return requisitar<OrdemServico>(
+    `/api/v1/ordens-servico/${encodeURIComponent(id)}/status`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(dados),
+    },
+  );
+}
+
+/**
+ * Remove uma ordem de servico pelo identificador no MongoDB.
+ */
+export async function removerOrdemServico(id: string): Promise<void> {
+  return requisitar<void>(`/api/v1/ordens-servico/${encodeURIComponent(id)}`, {
+    method: "DELETE",
   });
 }

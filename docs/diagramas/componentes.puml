@@ -1,0 +1,102 @@
+@startuml componentes
+skinparam shadowing false
+skinparam componentStyle rectangle
+skinparam linetype ortho
+
+title OrdemSync — Diagrama de Componentes da Arquitetura Multi-Modulo
+
+package "Aplicacao Desktop Offline-First" {
+    component "os-desktop\n(JavaFX 21 MVC)" as Desktop {
+        component "PrincipalController" as CtrlPrincipal
+        component "OrdemServicoController\n+ LaudoTecnicoModalController" as CtrlOS
+        component "ClienteController / AtivoController\n/ TecnicoController" as CtrlCadastros
+        component "OrdemServicoDesktopService" as SvcOSDesktop
+        component "ClienteDesktopService / AtivoDesktopService\n/ TecnicoDesktopService" as SvcCadDesktop
+    }
+
+    component "os-core-orm\n(ORMLite + SQLite)" as CoreOrm {
+        component "Database\n(TransactionManager)" as DbSqlite
+        component "OrdemServicoRepositorio\n+ LaudoTecnicoRepositorio" as RepoOS
+        component "ClienteRepositorio / AtivoRepositorio\n/ TecnicoRepositorio" as RepoCad
+        component "OutboxRepositorio" as RepoOutbox
+    }
+
+    database "SQLite Local\n(ordemsync.db)" as Sqlite
+}
+
+package "Camada de Integracao Assincrona" {
+    component "os-integrador\n(Java 21 + Lettuce 7.9)" as Integrador {
+        component "MonitorOutboxService\n(Poller + Retries)" as MonitorOutbox
+        component "SincronizadorOsOrmParaOdm\n+ AssinanteOsOrmParaOdmRedis" as SyncOS
+        component "SincronizadorCliente / Ativo / Tecnico" as SyncCad
+        component "AntiLoopHashService\n(SHA-256)" as AntiLoop
+        component "OrdemServicoApiClient\n(java.net.http.HttpClient)" as HttpOsClient
+        component "MapeamentoIdRepositorio" as RepoMap
+    }
+
+    queue "Redis 7.4 Pub/Sub\n- ordemsync:clientes\n- ordemsync:ativos\n- ordemsync:tecnicos\n- ordemsync:os:orm-para-odm" as Redis
+}
+
+package "Camada Central REST & ODM" {
+    component "os-api\n(Spring Boot 4.2 + Jackson 3)" as Api {
+        component "OrdemServicoController\n(/api/v1/ordens-servico)" as ApiOSCtrl
+        component "ClienteController / AtivoController\n/ TecnicoController / TemplateCategoriaController" as ApiCadCtrl
+        component "OrdemServicoService" as ApiOSSvc
+        component "MigradorSchemaOS\n(Schema v1 -> v2)" as Migrador
+        component "TratadorExcecoesGlobal\n(RFC 9457 ProblemDetail)" as Excecoes
+        component "OrdemServicoMongoRepository" as ApiOSRepo
+    }
+
+    database "MongoDB 7\n(banco ordemsync)" as Mongo
+}
+
+package "Portal Web Responsivo" {
+    component "os-web\n(Next.js 16.5 + React 19)" as Web {
+        component "PainelKanban (/painel)\n+ FormularioFichaDinamica" as Kanban
+        component "GestaoClientes / GestaoAtivos\n/ GestaoTemplates" as TelasWeb
+        component "Cliente HTTP Tipado\n(src/lib/api.ts)" as ApiClientWeb
+    }
+}
+
+CtrlPrincipal --> CtrlOS
+CtrlPrincipal --> CtrlCadastros
+CtrlOS --> SvcOSDesktop
+CtrlCadastros --> SvcCadDesktop
+
+SvcOSDesktop --> DbSqlite : transacao atomica
+SvcOSDesktop --> RepoOS
+SvcOSDesktop --> RepoOutbox
+SvcCadDesktop --> RepoCad
+SvcCadDesktop --> RepoOutbox
+
+RepoOS --> Sqlite
+RepoCad --> Sqlite
+RepoOutbox --> Sqlite
+
+MonitorOutbox --> RepoOutbox : le PENDENTE / marca ENVIADO ou ERRO
+MonitorOutbox --> RepoMap
+MonitorOutbox --> Redis : PUBLISH
+Redis --> SyncOS : SUBSCRIBE ordemsync:os:orm-para-odm
+Redis --> SyncCad : SUBSCRIBE canais CRUD
+
+SyncOS --> AntiLoop
+SyncOS --> RepoMap
+SyncOS --> HttpOsClient
+RepoMap --> Sqlite
+
+HttpOsClient --> ApiOSCtrl : HTTP JSON (POST / PUT / GET protocolo)
+SyncCad --> ApiCadCtrl : HTTP JSON
+
+Kanban --> ApiClientWeb
+TelasWeb --> ApiClientWeb
+ApiClientWeb --> ApiOSCtrl : REST JSON (GET/POST/PUT/PATCH)
+ApiClientWeb --> ApiCadCtrl : REST JSON
+
+ApiOSCtrl --> ApiOSSvc
+ApiOSSvc --> Migrador
+ApiOSSvc --> ApiOSRepo
+ApiOSRepo --> Mongo
+ApiCadCtrl --> Mongo
+ApiOSCtrl ..> Excecoes
+
+@enduml

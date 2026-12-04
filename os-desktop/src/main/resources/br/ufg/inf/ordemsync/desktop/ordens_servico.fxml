@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.ComboBox?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ScrollPane?>
+<?import javafx.scene.control.TableColumn?>
+<?import javafx.scene.control.TableView?>
+<?import javafx.scene.control.TextArea?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.VBox?>
+
+<VBox xmlns="http://javafx.com/javafx/21"
+      xmlns:fx="http://javafx.com/fxml/1"
+      fx:controller="br.ufg.inf.ordemsync.desktop.controller.OrdemServicoController"
+      spacing="16"
+      styleClass="painel-central">
+
+    <padding>
+        <Insets top="24" right="24" bottom="24" left="24"/>
+    </padding>
+
+    <HBox alignment="CENTER_LEFT" spacing="12">
+        <VBox spacing="2">
+            <Label text="Ordens de Servico" styleClass="titulo-pagina"/>
+            <Label text="Gestao offline-first com maquina de estados, laudo tecnico 1:1 e gravacao atomica no Outbox."
+                   styleClass="subtitulo-pagina"/>
+        </VBox>
+        <Region HBox.hgrow="ALWAYS"/>
+        <ComboBox fx:id="comboFiltroStatus" promptText="Status" prefWidth="185" styleClass="campo-texto"/>
+        <TextField fx:id="campoBuscaProtocolo" promptText="Buscar protocolo ou titulo..." prefWidth="220"
+                   styleClass="campo-texto"/>
+        <Button text="Nova OS" onAction="#novaOrdem" styleClass="botao-secundario"/>
+    </HBox>
+
+    <HBox spacing="18" VBox.vgrow="ALWAYS">
+        <VBox spacing="10" styleClass="cartao" HBox.hgrow="ALWAYS">
+            <Label text="Ordens Registradas" styleClass="titulo-cartao"/>
+            <TableView fx:id="tabelaOrdens" VBox.vgrow="ALWAYS" styleClass="tabela-dados">
+                <columns>
+                    <TableColumn fx:id="colunaProtocolo" text="Protocolo" prefWidth="125"/>
+                    <TableColumn fx:id="colunaCliente" text="Cliente" prefWidth="155"/>
+                    <TableColumn fx:id="colunaAtivo" text="Ativo" prefWidth="165"/>
+                    <TableColumn fx:id="colunaPrioridade" text="Prioridade" prefWidth="90"/>
+                    <TableColumn fx:id="colunaStatus" text="Status" prefWidth="155"/>
+                </columns>
+                <columnResizePolicy>
+                    <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
+                </columnResizePolicy>
+            </TableView>
+        </VBox>
+
+        <ScrollPane fitToWidth="true" prefWidth="365" minWidth="335" styleClass="cartao">
+            <content>
+                <VBox spacing="10">
+                    <Label text="Dados da Ordem de Servico" styleClass="titulo-cartao"/>
+
+                    <VBox spacing="2">
+                        <Label text="Protocolo" styleClass="rotulo-campo"/>
+                        <Label fx:id="rotuloProtocolo" text="Gerado automaticamente (OS-2026-NNNN)"
+                               styleClass="subtitulo-pagina"/>
+                    </VBox>
+
+                    <VBox spacing="4">
+                        <Label text="Cliente *" styleClass="rotulo-campo"/>
+                        <ComboBox fx:id="comboCliente" promptText="Selecione o cliente..." maxWidth="Infinity"
+                                  styleClass="campo-texto"/>
+                    </VBox>
+
+                    <VBox spacing="4">
+                        <Label text="Ativo *" styleClass="rotulo-campo"/>
+                        <ComboBox fx:id="comboAtivo" promptText="Selecione o ativo do cliente..." maxWidth="Infinity"
+                                  styleClass="campo-texto"/>
+                    </VBox>
+
+                    <VBox spacing="4">
+                        <Label text="Tecnico responsavel" styleClass="rotulo-campo"/>
+                        <ComboBox fx:id="comboTecnico" promptText="Opcional..." maxWidth="Infinity"
+                                  styleClass="campo-texto"/>
+                    </VBox>
+
+                    <HBox spacing="10">
+                        <VBox spacing="4" HBox.hgrow="ALWAYS">
+                            <Label text="Prioridade *" styleClass="rotulo-campo"/>
+                            <ComboBox fx:id="comboPrioridade" maxWidth="Infinity" styleClass="campo-texto"/>
+                        </VBox>
+                        <VBox spacing="4" HBox.hgrow="ALWAYS">
+                            <Label text="Status *" styleClass="rotulo-campo"/>
+                            <ComboBox fx:id="comboStatus" maxWidth="Infinity" styleClass="campo-texto"/>
+                        </VBox>
+                    </HBox>
+
+                    <VBox spacing="4">
+                        <Label text="Titulo *" styleClass="rotulo-campo"/>
+                        <TextField fx:id="campoTitulo" promptText="Ex.: Troca de placa-mae e revisao termica"
+                                   styleClass="campo-texto"/>
+                    </VBox>
+
+                    <VBox spacing="4">
+                        <Label text="Problema relatado *" styleClass="rotulo-campo"/>
+                        <TextArea fx:id="campoProblemaRelatado" prefRowCount="3" wrapText="true"
+                                  promptText="Sintomas descritos pelo cliente..." styleClass="campo-texto"/>
+                    </VBox>
+
+                    <HBox spacing="10">
+                        <VBox spacing="4" HBox.hgrow="ALWAYS">
+                            <Label text="Valor estimado (R$)" styleClass="rotulo-campo"/>
+                            <TextField fx:id="campoValorEstimado" promptText="0.00" styleClass="campo-texto"/>
+                        </VBox>
+                    </HBox>
+
+                    <VBox spacing="4">
+                        <Label text="Observacoes" styleClass="rotulo-campo"/>
+                        <TextField fx:id="campoObservacoes" promptText="Anotacoes internas opcionais"
+                                   styleClass="campo-texto"/>
+                    </VBox>
+
+                    <Label fx:id="rotuloFeedback" wrapText="true" minHeight="32"/>
+
+                    <Button fx:id="btnLaudo" text="Emitir Laudo 1:1" onAction="#abrirModalLaudo"
+                            maxWidth="Infinity" styleClass="botao-secundario"/>
+
+                    <HBox spacing="8">
+                        <Button text="Salvar OS" onAction="#salvarOrdem" maxWidth="Infinity" HBox.hgrow="ALWAYS"
+                                styleClass="botao-primario"/>
+                        <Button fx:id="btnExcluir" text="Excluir" onAction="#excluirOrdem"
+                                styleClass="botao-perigo"/>
+                    </HBox>
+                </VBox>
+            </content>
+        </ScrollPane>
+    </HBox>
+</VBox>
