@@ -1,5 +1,6 @@
 package br.ufg.inf.ordemsync.api.servico;
 
+import br.ufg.inf.ordemsync.api.dto.AprovacaoClienteRequisicao;
 import br.ufg.inf.ordemsync.api.dto.AtualizarFichaTecnicaRequisicao;
 import br.ufg.inf.ordemsync.api.dto.AtualizarItensOSRequisicao;
 import br.ufg.inf.ordemsync.api.dto.AtualizarStatusOSRequisicao;
@@ -7,6 +8,7 @@ import br.ufg.inf.ordemsync.api.dto.OrdemServicoRequisicao;
 import br.ufg.inf.ordemsync.api.dto.OrdemServicoResposta;
 import br.ufg.inf.ordemsync.api.excecao.ConflitoNegocioException;
 import br.ufg.inf.ordemsync.api.excecao.RecursoNaoEncontradoException;
+import br.ufg.inf.ordemsync.api.modelo.AprovacaoCliente;
 import br.ufg.inf.ordemsync.api.modelo.AtivoDocumento;
 import br.ufg.inf.ordemsync.api.modelo.AtivoResumo;
 import br.ufg.inf.ordemsync.api.modelo.CatalogoItemDocumento;
@@ -54,6 +56,7 @@ public class OrdemServicoService {
     private final CatalogoItemMongoRepository catalogoRepositorio;
     private final MigradorSchemaOS migradorSchemaOS;
     private final RevisaoOrcamentoService revisaoOrcamentoService;
+    private final PublicadorEventoReverso publicadorEventoReverso;
 
     /**
      * Construtor de compatibilidade inicializando o servico de revisoes internamente.
@@ -77,12 +80,12 @@ public class OrdemServicoService {
                 tecnicoRepositorio,
                 null,
                 migradorSchemaOS,
-                new RevisaoOrcamentoService(ordemRepositorio, migradorSchemaOS));
+                new RevisaoOrcamentoService(ordemRepositorio, migradorSchemaOS),
+                null);
     }
 
     /**
-     * Inicializa o servico completo de ordens de servico com todos os repositorios MongoDB,
-     * migrador de schema e servico de revisoes imutaveis de orcamento.
+     * Construtor de compatibilidade sem publicador reverso externo.
      *
      * @param ordemRepositorio        repositorio da colecao {@code ordens_servico}
      * @param clienteRepositorio      repositorio da colecao {@code clientes}
@@ -92,7 +95,6 @@ public class OrdemServicoService {
      * @param migradorSchemaOS        componente de migracao automatica de documentos v1 para v2
      * @param revisaoOrcamentoService servico de totais pre-computados e snapshots imutaveis
      */
-    @Autowired
     public OrdemServicoService(
             OrdemServicoMongoRepository ordemRepositorio,
             ClienteMongoRepository clienteRepositorio,
@@ -101,6 +103,40 @@ public class OrdemServicoService {
             CatalogoItemMongoRepository catalogoRepositorio,
             MigradorSchemaOS migradorSchemaOS,
             RevisaoOrcamentoService revisaoOrcamentoService) {
+        this(
+                ordemRepositorio,
+                clienteRepositorio,
+                ativoRepositorio,
+                tecnicoRepositorio,
+                catalogoRepositorio,
+                migradorSchemaOS,
+                revisaoOrcamentoService,
+                null);
+    }
+
+    /**
+     * Inicializa o servico completo de ordens de servico com todos os repositorios MongoDB,
+     * migrador de schema, servico de revisoes imutaveis e publicador reverso Redis.
+     *
+     * @param ordemRepositorio        repositorio da colecao {@code ordens_servico}
+     * @param clienteRepositorio      repositorio da colecao {@code clientes}
+     * @param ativoRepositorio        repositorio da colecao {@code ativos}
+     * @param tecnicoRepositorio      repositorio da colecao {@code tecnicos}
+     * @param catalogoRepositorio     repositorio da colecao {@code catalogo_itens}
+     * @param migradorSchemaOS        componente de migracao automatica de documentos v1 para v2
+     * @param revisaoOrcamentoService servico de totais pre-computados e snapshots imutaveis
+     * @param publicadorEventoReverso publicador de eventos reversos ODM para ORM via Redis
+     */
+    @Autowired
+    public OrdemServicoService(
+            OrdemServicoMongoRepository ordemRepositorio,
+            ClienteMongoRepository clienteRepositorio,
+            AtivoMongoRepository ativoRepositorio,
+            TecnicoMongoRepository tecnicoRepositorio,
+            CatalogoItemMongoRepository catalogoRepositorio,
+            MigradorSchemaOS migradorSchemaOS,
+            RevisaoOrcamentoService revisaoOrcamentoService,
+            PublicadorEventoReverso publicadorEventoReverso) {
         this.ordemRepositorio = ordemRepositorio;
         this.clienteRepositorio = clienteRepositorio;
         this.ativoRepositorio = ativoRepositorio;
@@ -108,6 +144,7 @@ public class OrdemServicoService {
         this.catalogoRepositorio = catalogoRepositorio;
         this.migradorSchemaOS = migradorSchemaOS;
         this.revisaoOrcamentoService = revisaoOrcamentoService;
+        this.publicadorEventoReverso = publicadorEventoReverso;
     }
 
     /**
@@ -505,6 +542,83 @@ public class OrdemServicoService {
         existente.setVersaoSchema(OrdemServicoDocumento.VERSAO_SCHEMA_ATUAL);
         existente.setAtualizadaEm(agora);
         OrdemServicoDocumento salvo = ordemRepositorio.save(existente);
+        return OrdemServicoResposta.deDocumento(salvo);
+    }
+
+    /**
+     * Registra a decisao formal do cliente ({@link AprovacaoCliente}) via
+     * {@code PATCH /api/v1/ordens-servico/{id}/aprovacao-cliente}, transitando o status de
+     * {@link StatusOrdemServico#AGUARDANDO_APROVACAO} para {@link StatusOrdemServico#EM_EXECUCAO}
+     * (aprovado) ou {@link StatusOrdemServico#EM_DIAGNOSTICO} (solicitacao de revisao),
+     * anexando o evento em {@code linhaDoTempo[]} e publicando o evento reverso no canal Redis
+     * {@code ordemsync:os:odm-para-orm}.
+     *
+     * @param id         identificador da ordem no MongoDB
+     * @param requisicao decisao do cliente, comentario e nome opcionais
+     * @return ordem de servico atualizada com o subdocumento {@code aprovacaoCliente}
+     * @throws RecursoNaoEncontradoException caso a ordem nao exista
+     * @throws ConflitoNegocioException      caso a ordem nao esteja em {@link StatusOrdemServico#AGUARDANDO_APROVACAO}
+     */
+    public OrdemServicoResposta registrarAprovacaoCliente(String id, AprovacaoClienteRequisicao requisicao) {
+        OrdemServicoDocumento existente = ordemRepositorio.findById(id)
+                .map(migradorSchemaOS::migrarSeNecessario)
+                .orElseThrow(() -> new RecursoNaoEncontradoException(
+                        "Ordem de servico nao encontrada com ID: " + id));
+
+        StatusOrdemServico statusAtual = existente.getStatus() != null
+                ? existente.getStatus()
+                : StatusOrdemServico.ABERTA;
+        if (statusAtual != StatusOrdemServico.AGUARDANDO_APROVACAO) {
+            throw new ConflitoNegocioException(
+                    "A decisao do cliente so pode ser registrada quando a ordem estiver em AGUARDANDO_APROVACAO"
+                            + " (status atual: " + statusAtual.name() + ").");
+        }
+
+        boolean aprovado = Boolean.TRUE.equals(requisicao.aprovado());
+        StatusOrdemServico novoStatus = aprovado
+                ? StatusOrdemServico.EM_EXECUCAO
+                : StatusOrdemServico.EM_DIAGNOSTICO;
+
+        Instant agora = Instant.now();
+        String comentario = normalizarOpcional(requisicao.comentario());
+        String nomeCliente = (requisicao.nomeCliente() != null && !requisicao.nomeCliente().isBlank())
+                ? requisicao.nomeCliente().trim()
+                : (existente.getCliente() != null && existente.getCliente().getNome() != null
+                        ? existente.getCliente().getNome()
+                        : "Cliente");
+
+        int versaoOrcamento = 1;
+        if (existente.getHistoricoRevisoes() != null && !existente.getHistoricoRevisoes().isEmpty()) {
+            versaoOrcamento = existente.getHistoricoRevisoes()
+                    .get(existente.getHistoricoRevisoes().size() - 1)
+                    .getVersao();
+        }
+
+        AprovacaoCliente aprovacao = new AprovacaoCliente(
+                aprovado, comentario, nomeCliente, versaoOrcamento, agora);
+        existente.setAprovacaoCliente(aprovacao);
+        existente.setStatus(novoStatus);
+        existente.setAtualizadaEm(agora);
+        existente.setVersaoSchema(OrdemServicoDocumento.VERSAO_SCHEMA_ATUAL);
+
+        String tipoEvento = aprovado ? "APROVACAO_CLIENTE" : "REVISAO_SOLICITADA";
+        String baseDescricao = aprovado
+                ? "Cliente aprovou o orcamento (v" + versaoOrcamento + "). Ordem encaminhada para execucao."
+                : "Cliente solicitou revisao do orcamento (v" + versaoOrcamento + "). Ordem retornada para diagnostico.";
+        String descricao = comentario.isBlank() ? baseDescricao : baseDescricao + " Comentario: " + comentario;
+
+        existente.adicionarEventoLinhaTempo(new EventoLinhaTempo(
+                agora,
+                tipoEvento,
+                statusAtual.name(),
+                novoStatus.name(),
+                descricao,
+                nomeCliente));
+
+        OrdemServicoDocumento salvo = ordemRepositorio.save(existente);
+        if (publicadorEventoReverso != null) {
+            publicadorEventoReverso.publicarAprovacaoCliente(salvo, aprovacao);
+        }
         return OrdemServicoResposta.deDocumento(salvo);
     }
 

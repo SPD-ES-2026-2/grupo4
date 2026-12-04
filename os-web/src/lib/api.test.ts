@@ -15,8 +15,11 @@ import {
   listarCatalogo,
   listarClientes,
   listarOrdensServico,
+  listarRegistrosSincronizacao,
   listarRevisoesOS,
   listarTemplatesCategoria,
+  obterMetricasOrdens,
+  registrarAprovacaoClienteOS,
 } from "./api";
 
 describe("Cliente HTTP de os-web (api.ts)", () => {
@@ -407,5 +410,107 @@ describe("Cliente HTTP de os-web (api.ts)", () => {
     const revisoes = await listarRevisoesOS("os-1");
     expect(revisoes).toHaveLength(1);
     expect(revisoes[0].versao).toBe(2);
+  });
+
+  it("deve formatar corretamente zero, centavos e valores altos em BRL", () => {
+    expect(formatarMoedaBrl(0)).toContain("0,00");
+    expect(formatarMoedaBrl(99.9)).toContain("99,90");
+    expect(formatarMoedaBrl(15420.75)).toContain("15.420,75");
+  });
+
+  it("deve registrar aprovacao do cliente, obter metricas agregadas e listar sincronizacoes", async () => {
+    const mockFetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: "os-10",
+            protocolo: "OS-2026-0010",
+            status: "EM_EXECUCAO",
+            aprovacaoCliente: {
+              aprovado: true,
+              comentario: "Aprovado pelo celular",
+              nomeCliente: "Joao Pedro",
+              versaoOrcamento: 2,
+              decididoEm: "2026-12-03T18:00:00Z",
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            totalOrdens: 8,
+            totaisPorStatus: {
+              ABERTA: 2,
+              EM_DIAGNOSTICO: 1,
+              AGUARDANDO_APROVACAO: 1,
+              EM_EXECUCAO: 2,
+              CONCLUIDA: 2,
+              CANCELADA: 0,
+            },
+            faturamentoPrevisto: 4250.5,
+            faturamentoConcluido: 1800,
+            totalAvaliacoesCliente: 4,
+            totalAprovadasCliente: 3,
+            totalRevisoesSolicitadas: 1,
+            taxaAprovacao: 75,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify([
+            {
+              id: "sync-1",
+              entidade: "ORDEM_SERVICO",
+              direcao: "ODM_PARA_ORM",
+              idSql: 10,
+              idMongo: "os-10",
+              operacao: "ATUALIZACAO",
+              status: "SUCESSO",
+              hashConteudo: "abcdef1234567890",
+              latenciaMs: 14,
+              canalRedis: "ordemsync:os:odm-para-orm",
+              detalhes: "Aprovacao aplicada",
+              registradoEm: "2026-12-03T18:00:01Z",
+            },
+          ]),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+
+    const osAprovada = await registrarAprovacaoClienteOS("os-10", {
+      aprovado: true,
+      comentario: "Aprovado pelo celular",
+      nomeCliente: "Joao Pedro",
+    });
+    expect(osAprovada.status).toBe("EM_EXECUCAO");
+    expect(osAprovada.aprovacaoCliente?.aprovado).toBe(true);
+    expect(mockFetch).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining("/api/v1/ordens-servico/os-10/aprovacao-cliente"),
+      expect.objectContaining({ method: "PATCH" }),
+    );
+
+    const metricas = await obterMetricasOrdens();
+    expect(metricas.totalOrdens).toBe(8);
+    expect(metricas.taxaAprovacao).toBe(75);
+
+    const syncs = await listarRegistrosSincronizacao({
+      direcao: "ODM_PARA_ORM",
+      entidade: "ORDEM_SERVICO",
+    });
+    expect(syncs).toHaveLength(1);
+    expect(syncs[0].latenciaMs).toBe(14);
+    expect(mockFetch).toHaveBeenNthCalledWith(
+      3,
+      expect.stringContaining(
+        "/api/v1/sincronizacoes?direcao=ODM_PARA_ORM&entidade=ORDEM_SERVICO",
+      ),
+      expect.any(Object),
+    );
   });
 });

@@ -213,3 +213,71 @@
     -fx-padding: 3 10 3 10;
     -fx-font-weight: bold;
 }
+
+/* Dashboard KPIs e indicador Online/Offline */
+.indicador-online {
+    -fx-background-color: #d1fae5;
+    -fx-text-fill: #047857;
+    -fx-border-color: #6ee7b7;
+    -fx-border-radius: 14;
+    -fx-background-radius: 14;
+    -fx-padding: 5 12 5 12;
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+}
+
+.indicador-offline {
+    -fx-background-color: #fef3c7;
+    -fx-text-fill: #b45309;
+    -fx-border-color: #fcd34d;
+    -fx-border-radius: 14;
+    -fx-background-radius: 14;
+    -fx-padding: 5 12 5 12;
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+}
+
+.cartao-kpi {
+    -fx-background-color: #ffffff;
+    -fx-border-color: #e2e8f0;
+    -fx-border-width: 4 1 1 1;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
+    -fx-padding: 12 14 12 14;
+}
+
+.rotulo-kpi {
+    -fx-text-fill: #475569;
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+}
+
+.valor-kpi {
+    -fx-text-fill: #0f172a;
+    -fx-font-size: 24px;
+    -fx-font-weight: bold;
+}
+
+.kpi-aberta {
+    -fx-border-color: #0284c7 #e2e8f0 #e2e8f0 #e2e8f0;
+}
+
+.kpi-diagnostico {
+    -fx-border-color: #7c3aed #e2e8f0 #e2e8f0 #e2e8f0;
+}
+
+.kpi-aguardando {
+    -fx-border-color: #d97706 #e2e8f0 #e2e8f0 #e2e8f0;
+}
+
+.kpi-execucao {
+    -fx-border-color: #0891b2 #e2e8f0 #e2e8f0 #e2e8f0;
+}
+
+.kpi-concluida {
+    -fx-border-color: #059669 #e2e8f0 #e2e8f0 #e2e8f0;
+}
+
+.kpi-cancelada {
+    -fx-border-color: #e11d48 #e2e8f0 #e2e8f0 #e2e8f0;
+}

@@ -63,6 +63,15 @@ public class OrdemServico {
     @DatabaseField(columnName = "concluida_em")
     private String concluidaEm;
 
+    @DatabaseField(columnName = "aprovada_pelo_cliente")
+    private Boolean aprovadaPeloCliente;
+
+    @DatabaseField(columnName = "comentario_cliente")
+    private String comentarioCliente;
+
+    @DatabaseField(columnName = "decisao_cliente_em")
+    private String decisaoClienteEm;
+
     /**
      * Construtor sem argumentos exigido pelo ORMLite.
      */
@@ -430,6 +439,60 @@ public class OrdemServico {
      */
     public void setConcluidaEm(String concluidaEm) {
         this.concluidaEm = concluidaEm;
+    }
+
+    /**
+     * Retorna a decisao registrada pelo cliente sobre o orcamento da ordem de servico.
+     *
+     * @return {@code true} se aprovada, {@code false} se solicitada revisao, ou {@code null} se pendente
+     */
+    public Boolean getAprovadaPeloCliente() {
+        return aprovadaPeloCliente;
+    }
+
+    /**
+     * Define a decisao registrada pelo cliente sobre o orcamento da ordem de servico.
+     *
+     * @param aprovadaPeloCliente {@code true} para aprovacao, {@code false} para revisao solicitada
+     */
+    public void setAprovadaPeloCliente(Boolean aprovadaPeloCliente) {
+        this.aprovadaPeloCliente = aprovadaPeloCliente;
+    }
+
+    /**
+     * Retorna o comentario opcional enviado pelo cliente ao aprovar ou solicitar revisao.
+     *
+     * @return comentario do cliente ou {@code null}
+     */
+    public String getComentarioCliente() {
+        return comentarioCliente;
+    }
+
+    /**
+     * Define o comentario enviado pelo cliente na aprovacao ou pedido de revisao.
+     *
+     * @param comentarioCliente comentario registrado pelo cliente
+     */
+    public void setComentarioCliente(String comentarioCliente) {
+        this.comentarioCliente = comentarioCliente;
+    }
+
+    /**
+     * Retorna o instante ISO-8601 em que a ultima decisao do cliente foi aplicada no SQLite.
+     *
+     * @return data/hora da decisao do cliente ou {@code null}
+     */
+    public String getDecisaoClienteEm() {
+        return decisaoClienteEm;
+    }
+
+    /**
+     * Define o instante ISO-8601 em que a decisao do cliente foi registrada.
+     *
+     * @param decisaoClienteEm data/hora da decisao do cliente
+     */
+    public void setDecisaoClienteEm(String decisaoClienteEm) {
+        this.decisaoClienteEm = decisaoClienteEm;
     }
 
     @Override

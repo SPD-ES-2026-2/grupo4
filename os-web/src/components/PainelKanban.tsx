@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import {
   Ativo,
@@ -22,6 +23,8 @@ import {
   listarRevisoesOS,
   listarTecnicos,
   listarTemplatesCategoria,
+  MetricasOrdens,
+  obterMetricasOrdens,
   OrdemServico,
   PrioridadeOS,
   RevisaoOrcamento,
@@ -147,6 +150,7 @@ export function PainelKanban() {
   const [tecnicos, setTecnicos] = useState<Tecnico[]>([]);
   const [templates, setTemplates] = useState<TemplateCategoria[]>([]);
   const [catalogo, setCatalogo] = useState<CatalogoItem[]>([]);
+  const [metricasApi, setMetricasApi] = useState<MetricasOrdens | null>(null);
 
   const [filtroCategoria, setFiltroCategoria] = useState("");
   const [filtroProtocolo, setFiltroProtocolo] = useState("");
@@ -212,6 +216,7 @@ export function PainelKanban() {
         listaTecnicos,
         listaTemplates,
         listaCatalogo,
+        metricas,
       ] = await Promise.all([
         listarOrdensServico({
           categoria: filtroCategoria || undefined,
@@ -222,6 +227,7 @@ export function PainelKanban() {
         listarTecnicos({ apenasAtivos: true }),
         listarTemplatesCategoria(),
         listarCatalogo(),
+        obterMetricasOrdens().catch(() => null),
       ]);
       setOrdens(listaOrdens);
       setClientes(listaClientes);
@@ -229,6 +235,7 @@ export function PainelKanban() {
       setTecnicos(listaTecnicos);
       setTemplates(listaTemplates);
       setCatalogo(listaCatalogo);
+      setMetricasApi(metricas);
     } catch (erro) {
       setMensagemErro(
         erro instanceof ErroApi
@@ -253,6 +260,7 @@ export function PainelKanban() {
       listarTecnicos({ apenasAtivos: true }),
       listarTemplatesCategoria(),
       listarCatalogo(),
+      obterMetricasOrdens().catch(() => null),
     ])
       .then(
         ([
@@ -262,6 +270,7 @@ export function PainelKanban() {
           listaTecnicos,
           listaTemplates,
           listaCatalogo,
+          metricas,
         ]) => {
           if (!ativo) {
             return;
@@ -272,6 +281,7 @@ export function PainelKanban() {
           setTecnicos(listaTecnicos);
           setTemplates(listaTemplates);
           setCatalogo(listaCatalogo);
+          setMetricasApi(metricas);
           setMensagemErro(null);
         },
       )
@@ -782,33 +792,79 @@ export function PainelKanban() {
         </div>
       </header>
 
-      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <section
+        aria-label="Metricas agregadas das ordens de servico"
+        className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
+      >
         <div className="rounded-lg border border-slate-200 bg-white p-4">
-          <p className="text-xs font-medium text-slate-500">Total de OS</p>
+          <p className="text-xs font-medium text-slate-500">
+            Total de OS (MongoDB)
+          </p>
           <p className="mt-1 font-mono text-2xl font-bold text-slate-900">
-            {resumoMetricas.total}
+            {metricasApi ? metricasApi.totalOrdens : resumoMetricas.total}
+          </p>
+          <p className="mt-1 text-[11px] text-slate-500">
+            Aguardando aprovacao:{" "}
+            <span className="font-mono font-semibold text-amber-700">
+              {metricasApi
+                ? (metricasApi.totaisPorStatus.AGUARDANDO_APROVACAO ?? 0)
+                : resumoMetricas.aguardando}
+            </span>{" "}
+            | Em execucao:{" "}
+            <span className="font-mono font-semibold text-cyan-700">
+              {metricasApi
+                ? (metricasApi.totaisPorStatus.EM_EXECUCAO ?? 0)
+                : ordensPorStatus.EM_EXECUCAO.length}
+            </span>
           </p>
         </div>
-        <div className="rounded-lg border border-slate-200 bg-white p-4">
-          <p className="text-xs font-medium text-slate-500">Em Atendimento</p>
-          <p className="mt-1 font-mono text-2xl font-bold text-sky-700">
-            {resumoMetricas.emAndamento}
-          </p>
-        </div>
+
         <div className="rounded-lg border border-slate-200 bg-white p-4">
           <p className="text-xs font-medium text-slate-500">
-            Aguardando Aprovacao
+            Faturamento Previsto
           </p>
-          <p className="mt-1 font-mono text-2xl font-bold text-amber-700">
-            {resumoMetricas.aguardando}
+          <p className="mt-1 font-mono text-xl font-bold text-sky-700">
+            {formatarMoedaBrl(
+              metricasApi
+                ? metricasApi.faturamentoPrevisto
+                : resumoMetricas.valorTotal,
+            )}
+          </p>
+          <p className="mt-1 text-[11px] text-slate-500">
+            Pipeline de agregacao (exclui canceladas)
           </p>
         </div>
+
         <div className="rounded-lg border border-slate-200 bg-white p-4">
           <p className="text-xs font-medium text-slate-500">
-            Volume Estimado (BRL)
+            Faturamento Concluido
           </p>
           <p className="mt-1 font-mono text-xl font-bold text-emerald-700">
-            {formatarMoedaBrl(resumoMetricas.valorTotal)}
+            {formatarMoedaBrl(metricasApi ? metricasApi.faturamentoConcluido : 0)}
+          </p>
+          <p className="mt-1 text-[11px] text-slate-500">
+            Ordens concluidas:{" "}
+            <span className="font-mono font-semibold text-emerald-700">
+              {metricasApi
+                ? (metricasApi.totaisPorStatus.CONCLUIDA ?? 0)
+                : resumoMetricas.concluidas}
+            </span>
+          </p>
+        </div>
+
+        <div className="rounded-lg border border-slate-200 bg-white p-4">
+          <p className="text-xs font-medium text-slate-500">
+            Taxa de Aprovacao do Cliente
+          </p>
+          <p className="mt-1 font-mono text-2xl font-bold text-violet-700">
+            {metricasApi
+              ? `${metricasApi.taxaAprovacao.toFixed(1).replace(".", ",")}%`
+              : "0,0%"}
+          </p>
+          <p className="mt-1 text-[11px] text-slate-500">
+            {metricasApi
+              ? `${metricasApi.totalAprovadasCliente} aprovadas de ${metricasApi.totalAvaliacoesCliente} avaliacoes`
+              : "Aguardando decisoes no portal"}
           </p>
         </div>
       </section>
@@ -1203,13 +1259,21 @@ export function PainelKanban() {
                 </h2>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setOrdemDetalhes(null)}
-                className="rounded-md px-3 py-1.5 text-sm font-semibold text-slate-600 hover:bg-slate-200"
-              >
-                Fechar
-              </button>
+              <div className="flex items-center gap-2">
+                <Link
+                  href={`/acompanhar/${encodeURIComponent(ordemDetalhes.protocolo)}`}
+                  className="rounded-md border border-sky-700 bg-white px-3 py-1.5 text-xs font-semibold text-sky-700 hover:bg-sky-50"
+                >
+                  Portal do Cliente
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setOrdemDetalhes(null)}
+                  className="rounded-md px-3 py-1.5 text-sm font-semibold text-slate-600 hover:bg-slate-200"
+                >
+                  Fechar
+                </button>
+              </div>
             </div>
 
             <div className="mt-4 flex flex-wrap gap-2 border-b border-slate-200 pb-3">

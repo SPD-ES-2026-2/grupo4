@@ -52,6 +52,10 @@ Endpoints expostos por `OrdemServicoController` em `/api/v1/ordens-servico` (com
 - `PUT /api/v1/ordens-servico/{id}`
 - `PATCH /api/v1/ordens-servico/{id}/ficha-tecnica`
 - `PATCH /api/v1/ordens-servico/{id}/status`
+- `PATCH /api/v1/ordens-servico/{id}/aprovacao-cliente` (grava `AprovacaoCliente`, anexa em `linhaDoTempo[]` e publica evento reverso no canal `ordemsync:os:odm-para-orm`)
+- `PUT /api/v1/ordens-servico/{id}/itens` e `GET /api/v1/ordens-servico/{id}/revisoes`
+- `GET /api/v1/ordens-servico/metricas` (Aggregation Pipeline via `MongoTemplate` retornando totais por status, faturamento previsto, faturamento concluido e taxa de aprovacao)
+- `POST` e `GET /api/v1/sincronizacoes` (telemetria ORM <-> ODM com `idSql`, `idMongo`, hash anti-loop e latencia em ms)
 - `DELETE /api/v1/ordens-servico/{id}`
 
 ## 4.4 Modelo Canonico, MonitorOutboxService e Sincronizacao ORM para ODM
@@ -64,6 +68,14 @@ Para transportar ordens de servico e seus laudos 1:1 do SQLite para o MongoDB se
 ![Diagrama do Modelo Canonico](diagramas/modelo-canonico.png)
 
 Codigo fonte do diagrama: [modelo-canonico.puml](diagramas/modelo-canonico.puml).
+
+### Fluxo Reverso ODM para ORM (Aprovacao do Cliente)
+
+Quando o cliente acessa o portal publico `/acompanhar/[protocolo]` e aciona **Aprovar Orcamento** ou **Solicitar Revisao**, a `os-api` persiste o subdocumento `AprovacaoCliente`, registra o evento na `linhaDoTempo[]` e dispara o `PublicadorRedisReverso` no canal `ordemsync:os:odm-para-orm`. O `AssinanteOsOdmParaOrmRedis` aciona `SincronizadorOsOdmParaOrm`, que valida o hash SHA-256 no `AntiLoopHashService`, localiza o `idSql` no `MapeamentoIdRepositorio`, executa `OrdemServicoRepositorio.aplicarDecisaoCliente(...)` diretamente no SQLite (sem gerar novo `EventoOutbox`) e reporta a latencia medida em `POST /api/v1/sincronizacoes`.
+
+![Diagrama de Sequencia de Integracao](diagramas/sequencia-integracao.png)
+
+Codigo fonte do diagrama: [sequencia-integracao.puml](diagramas/sequencia-integracao.puml).
 
 ## 4.5 Painel Kanban e Formulario Dinamico (`os-web`)
 

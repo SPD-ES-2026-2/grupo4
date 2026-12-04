@@ -1,12 +1,15 @@
 package br.ufg.inf.ordemsync.api.controller;
 
+import br.ufg.inf.ordemsync.api.dto.AprovacaoClienteRequisicao;
 import br.ufg.inf.ordemsync.api.dto.AtualizarFichaTecnicaRequisicao;
 import br.ufg.inf.ordemsync.api.dto.AtualizarItensOSRequisicao;
 import br.ufg.inf.ordemsync.api.dto.AtualizarStatusOSRequisicao;
+import br.ufg.inf.ordemsync.api.dto.MetricasOrdensResposta;
 import br.ufg.inf.ordemsync.api.dto.OrdemServicoRequisicao;
 import br.ufg.inf.ordemsync.api.dto.OrdemServicoResposta;
 import br.ufg.inf.ordemsync.api.modelo.RevisaoOrcamento;
 import br.ufg.inf.ordemsync.api.modelo.StatusOrdemServico;
+import br.ufg.inf.ordemsync.api.servico.MetricasOrdensService;
 import br.ufg.inf.ordemsync.api.servico.OrdemServicoService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -44,14 +47,19 @@ import java.util.List;
 public class OrdemServicoController {
 
     private final OrdemServicoService ordemServicoService;
+    private final MetricasOrdensService metricasOrdensService;
 
     /**
-     * Inicializa o controlador com o servico de ordens de servico.
+     * Inicializa o controlador com os servicos de ordens de servico e metricas agregadas.
      *
-     * @param ordemServicoService servico de regras de negocio de OS
+     * @param ordemServicoService   servico de regras de negocio de OS
+     * @param metricasOrdensService servico de agregacao MongoDB para indicadores gerenciais
      */
-    public OrdemServicoController(OrdemServicoService ordemServicoService) {
+    public OrdemServicoController(
+            OrdemServicoService ordemServicoService,
+            MetricasOrdensService metricasOrdensService) {
         this.ordemServicoService = ordemServicoService;
+        this.metricasOrdensService = metricasOrdensService;
     }
 
     /**
@@ -71,6 +79,20 @@ public class OrdemServicoController {
             @RequestParam(required = false) String categoria,
             @RequestParam(required = false) String protocolo) {
         return ResponseEntity.ok(ordemServicoService.listar(status, categoria, protocolo));
+    }
+
+    /**
+     * Retorna indicadores agregados das ordens de servico calculados via Aggregation Pipeline
+     * no MongoDB (totais por status, faturamento previsto, faturamento concluido e taxa de aprovacao).
+     *
+     * @return metricas gerenciais consolidadas em JSON ou XML
+     */
+    @GetMapping("/metricas")
+    @Operation(summary = "Obter metricas agregadas das OS",
+            description = "Executa Aggregation Pipeline no MongoDB retornando totais por status, faturamento previsto e taxa de aprovacao.")
+    @ApiResponse(responseCode = "200", description = "Metricas calculadas com sucesso")
+    public ResponseEntity<MetricasOrdensResposta> obterMetricas() {
+        return ResponseEntity.ok(metricasOrdensService.calcularMetricas());
     }
 
     /**
@@ -198,6 +220,32 @@ public class OrdemServicoController {
             @PathVariable String id,
             @Valid @RequestBody AtualizarStatusOSRequisicao requisicao) {
         return ResponseEntity.ok(ordemServicoService.atualizarStatus(id, requisicao));
+    }
+
+    /**
+     * Registra a aprovacao do orcamento ou solicitacao de revisao pelo cliente, atualiza a
+     * {@code linhaDoTempo[]} e publica evento reverso ODM para ORM no canal Redis
+     * {@code ordemsync:os:odm-para-orm}.
+     *
+     * @param id         identificador da ordem no MongoDB
+     * @param requisicao decisao do cliente e comentario opcional
+     * @return ordem de servico atualizada com status transitado e aprovacao registrada
+     */
+    @PatchMapping(
+            value = "/{id}/aprovacao-cliente",
+            consumes = {MediaType.APPLICATION_JSON_VALUE, MediaType.APPLICATION_XML_VALUE})
+    @Operation(summary = "Registrar aprovacao ou revisao do cliente",
+            description = "Grava AprovacaoCliente, registra na linhaDoTempo[], transiciona o status e publica evento reverso no Redis.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Decisao do cliente registrada com sucesso"),
+            @ApiResponse(responseCode = "400", description = "Dados invalidos"),
+            @ApiResponse(responseCode = "404", description = "Ordem de servico nao encontrada"),
+            @ApiResponse(responseCode = "409", description = "Ordem nao esta aguardando aprovacao do cliente")
+    })
+    public ResponseEntity<OrdemServicoResposta> registrarAprovacaoCliente(
+            @PathVariable String id,
+            @Valid @RequestBody AprovacaoClienteRequisicao requisicao) {
+        return ResponseEntity.ok(ordemServicoService.registrarAprovacaoCliente(id, requisicao));
     }
 
     /**

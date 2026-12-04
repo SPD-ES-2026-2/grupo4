@@ -14,7 +14,7 @@ package "br.ufg.inf.ordemsync.integrador.evento" {
         - idSql : Integer
         - idMongo : String
         - hashConteudo : String <<SHA-256>>
-        - instante : String
+        - ocorridoEm : String
         - payloadJson : String
         + criar(...) : EventoCrud
         + paraJson() : String
@@ -28,10 +28,6 @@ package "br.ufg.inf.ordemsync.integrador.canonico" {
         - idMongo : String
         - nome : String
         - documento : String
-        - telefone : String
-        - email : String
-        - endereco : String
-        - criadoEm : String
         + calcularHashSha256() : String
     }
 
@@ -42,9 +38,6 @@ package "br.ufg.inf.ordemsync.integrador.canonico" {
         - clienteIdMongo : String
         - categoria : String
         - identificadorUnico : String
-        - marca : String
-        - modelo : String
-        - descricaoResumida : String
         + calcularHashSha256() : String
     }
 
@@ -52,9 +45,17 @@ package "br.ufg.inf.ordemsync.integrador.canonico" {
         - idSql : Integer
         - idMongo : String
         - nome : String
-        - especialidade : String
         - registroProfissional : String
-        - ativo : boolean
+        + calcularHashSha256() : String
+    }
+
+    class CatalogoCanonico {
+        - idSql : Integer
+        - idMongo : String
+        - codigo : String
+        - nome : String
+        - tipo : String
+        - valorUnitarioPadrao : Double
         + calcularHashSha256() : String
     }
 
@@ -64,25 +65,11 @@ package "br.ufg.inf.ordemsync.integrador.canonico" {
         - protocolo : String
         - status : String
         - prioridade : String
-        - categoria : String
         - titulo : String
-        - problemaRelatado : String
-        - observacoes : String
         - valorEstimado : Double
-        - clienteIdSql : Integer
-        - clienteIdMongo : String
-        - clienteNome : String
-        - clienteDocumento : String
-        - ativoIdSql : Integer
-        - ativoIdMongo : String
-        - ativoIdentificadorUnico : String
-        - ativoMarca : String
-        - ativoModelo : String
-        - tecnicoIdSql : Integer
-        - tecnicoIdMongo : String
-        - tecnicoNome : String
+        - valorTotal : Double
         - laudoTecnico : LaudoCanonico
-        + deOrdemServicoSql(...) : OrdemServicoCanonica
+        - itens : List<ItemOrdemCanonico>
         + dePayloadOutbox(...) : OrdemServicoCanonica
         + calcularHashSha256() : String
     }
@@ -92,9 +79,15 @@ package "br.ufg.inf.ordemsync.integrador.canonico" {
         - causaRaiz : String
         - solucao : String
         - garantiaDias : Integer
-        - observacoes : String
-        - emitidoEm : String
-        - atualizadoEm : String
+    }
+
+    class "OrdemServicoCanonica.ItemOrdemCanonico" as ItemOrdemCanonico {
+        - catalogoItemIdSql : Integer
+        - catalogoItemIdMongo : String
+        - codigo : String
+        - quantidade : Double
+        - valorUnitario : Double
+        - subtotal : Double
     }
 }
 
@@ -105,16 +98,16 @@ package "br.ufg.inf.ordemsync.integrador.mapeamento" {
         - idSql : Integer
         - idMongo : String
         - ultimoHash : String
-        - sincronizadoEm : String
+        - atualizadoEm : String
     }
 }
 
 package "br.ufg.inf.ordemsync.integrador.sincronizacao" {
     class AntiLoopHashService {
-        + calcularHashPayloadCanonico(payloadJson : String) : String
+        + calcularHashSha256(payloadCanonico : String) : String
         + calcularHashCampos(campos : String...) : String
-        + deveBloquearEvento(evento : EventoCrud, ambienteDestino : String, map : Optional<MapeamentoId>, hash : String) : boolean
-        + registrarProcessamento(evento : EventoCrud, ambienteDestino : String, hash : String) : void
+        + deveBloquearEvento(evento : EventoCrud, origemDestino : String, map : Optional<MapeamentoId>, hash : String) : boolean
+        + registrarProcessamento(evento : EventoCrud, origemDestino : String, hash : String) : void
     }
 
     class MonitorOutboxService {
@@ -126,18 +119,33 @@ package "br.ufg.inf.ordemsync.integrador.sincronizacao" {
     class SincronizadorOsOrmParaOdm {
         + processarMensagemRecebida(mensagemJson : String) : boolean
     }
+
+    class SincronizadorOsOdmParaOrm {
+        + processarMensagemRecebida(mensagemJson : String) : boolean
+    }
+
+    interface DestinoTelemetriaSincronizacao {
+        + registrar(registro : RegistroTelemetria) : void
+    }
 }
 
-EventoCrud ..> ClienteCanonico : payloadJson (ordemsync:clientes)
-EventoCrud ..> AtivoCanonico : payloadJson (ordemsync:ativos)
-EventoCrud ..> TecnicoCanonico : payloadJson (ordemsync:tecnicos)
-EventoCrud ..> OrdemServicoCanonica : payloadJson (ordemsync:os:orm-para-odm)
+EventoCrud ..> ClienteCanonico : ordemsync:clientes
+EventoCrud ..> AtivoCanonico : ordemsync:ativos
+EventoCrud ..> TecnicoCanonico : ordemsync:tecnicos
+EventoCrud ..> CatalogoCanonico : ordemsync:catalogo
+EventoCrud ..> OrdemServicoCanonica : ordemsync:os:orm-para-odm
 
 OrdemServicoCanonica *-- "0..1" LaudoCanonico : laudoTecnico
+OrdemServicoCanonica *-- "0..*" ItemOrdemCanonico : itens
 MonitorOutboxService ..> EventoCrud : publica
-MonitorOutboxService ..> OrdemServicoCanonica : converte outbox
-SincronizadorOsOrmParaOdm ..> EventoCrud : consome
+SincronizadorOsOrmParaOdm ..> EventoCrud : consome ORM -> ODM
 SincronizadorOsOrmParaOdm --> AntiLoopHashService : valida eco
 SincronizadorOsOrmParaOdm --> MapeamentoId : correlaciona IDs
+SincronizadorOsOrmParaOdm --> DestinoTelemetriaSincronizacao : reporta latencia
+
+SincronizadorOsOdmParaOrm ..> EventoCrud : consome ODM -> ORM
+SincronizadorOsOdmParaOrm --> AntiLoopHashService : valida eco
+SincronizadorOsOdmParaOrm --> MapeamentoId : busca idSql por idMongo
+SincronizadorOsOdmParaOrm --> DestinoTelemetriaSincronizacao : reporta latencia
 
 @enduml

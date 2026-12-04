@@ -3,6 +3,7 @@ package br.ufg.inf.ordemsync.desktop.controller;
 import br.ufg.inf.ordemsync.desktop.servico.AtivoDesktopService;
 import br.ufg.inf.ordemsync.desktop.servico.CatalogoDesktopService;
 import br.ufg.inf.ordemsync.desktop.servico.ClienteDesktopService;
+import br.ufg.inf.ordemsync.desktop.servico.DashboardDesktopService;
 import br.ufg.inf.ordemsync.desktop.servico.ExportadorOSService;
 import br.ufg.inf.ordemsync.desktop.servico.OrdemServicoDesktopService;
 import br.ufg.inf.ordemsync.desktop.servico.TecnicoDesktopService;
@@ -33,6 +34,9 @@ public class PrincipalController {
     private Label rotuloOutbox;
 
     @FXML
+    private Button btnDashboard;
+
+    @FXML
     private Button btnClientes;
 
     @FXML
@@ -56,6 +60,8 @@ public class PrincipalController {
     private OrdemServicoDesktopService ordemServicoService;
     private CatalogoDesktopService catalogoService;
     private ExportadorOSService exportadorService;
+    private DashboardDesktopService dashboardService;
+    private DashboardController dashboardControllerAtivo;
 
     /**
      * Construtor padrao instanciado pelo {@code FXMLLoader}.
@@ -97,17 +103,73 @@ public class PrincipalController {
             OrdemServicoDesktopService ordemServicoService,
             CatalogoDesktopService catalogoService,
             ExportadorOSService exportadorService) {
+        configurarServicos(
+                clienteService, ativoService, tecnicoService,
+                ordemServicoService, catalogoService, exportadorService, null);
+    }
+
+    /**
+     * Injeta todos os servicos de dominio e o servico do dashboard inicial, abrindo o Dashboard
+     * operacional como tela de entrada quando disponivel.
+     *
+     * @param clienteService      servico de manutencao de clientes
+     * @param ativoService        servico de manutencao de ativos
+     * @param tecnicoService      servico de manutencao de tecnicos
+     * @param ordemServicoService servico de manutencao de ordens de servico, itens N:M e laudos 1:1
+     * @param catalogoService     servico de manutencao do catalogo de pecas e servicos
+     * @param exportadorService   servico de exportacao de OS em JSON e XML
+     * @param dashboardService    servico de indicadores e conectividade do dashboard inicial
+     */
+    public void configurarServicos(
+            ClienteDesktopService clienteService,
+            AtivoDesktopService ativoService,
+            TecnicoDesktopService tecnicoService,
+            OrdemServicoDesktopService ordemServicoService,
+            CatalogoDesktopService catalogoService,
+            ExportadorOSService exportadorService,
+            DashboardDesktopService dashboardService) {
         this.clienteService = clienteService;
         this.ativoService = ativoService;
         this.tecnicoService = tecnicoService;
         this.ordemServicoService = ordemServicoService;
         this.catalogoService = catalogoService;
         this.exportadorService = exportadorService != null ? exportadorService : new ExportadorOSService();
+        this.dashboardService = dashboardService;
         atualizarContadorOutbox();
-        if (ordemServicoService != null) {
+        if (dashboardService != null) {
+            abrirDashboard();
+        } else if (ordemServicoService != null) {
             abrirOrdens();
         } else {
             abrirClientes();
+        }
+    }
+
+    /**
+     * Carrega o Dashboard operacional inicial com cards de status, ordens urgentes,
+     * decisoes vindas do portal web e indicador Online/Offline.
+     */
+    @FXML
+    public void abrirDashboard() {
+        encerrarDashboardAtivo();
+        marcarBotaoAtivo(btnDashboard);
+        if (dashboardService == null) {
+            exibirPainelInformativo("Dashboard indisponivel", "Servico de indicadores nao inicializado.");
+            return;
+        }
+        try {
+            URL url = Objects.requireNonNull(
+                    getClass().getResource("/br/ufg/inf/ordemsync/desktop/dashboard.fxml"),
+                    "Arquivo dashboard.fxml nao encontrado");
+            FXMLLoader carregador = new FXMLLoader(url);
+            Node tela = carregador.load();
+
+            DashboardController controlador = carregador.getController();
+            controlador.configurar(dashboardService, this::atualizarContadorOutbox);
+            this.dashboardControllerAtivo = controlador;
+            areaConteudo.getChildren().setAll(tela);
+        } catch (IOException e) {
+            exibirPainelInformativo("Erro ao carregar tela", "Nao foi possivel abrir o dashboard inicial.");
         }
     }
 
@@ -240,12 +302,25 @@ public class PrincipalController {
     }
 
     private void marcarBotaoAtivo(Button ativo) {
-        List<Button> botoes = List.of(btnClientes, btnAtivos, btnOrdens, btnCatalogo, btnTecnicos, btnSincronizacao);
+        if (ativo != btnDashboard) {
+            encerrarDashboardAtivo();
+        }
+        List<Button> botoes = List.of(
+                btnDashboard, btnClientes, btnAtivos, btnOrdens, btnCatalogo, btnTecnicos, btnSincronizacao);
         for (Button botao : botoes) {
-            botao.getStyleClass().remove("nav-button-ativo");
+            if (botao != null) {
+                botao.getStyleClass().remove("nav-button-ativo");
+            }
         }
         if (ativo != null && !ativo.getStyleClass().contains("nav-button-ativo")) {
             ativo.getStyleClass().add("nav-button-ativo");
+        }
+    }
+
+    private void encerrarDashboardAtivo() {
+        if (dashboardControllerAtivo != null) {
+            dashboardControllerAtivo.pararAtualizacaoAutomatica();
+            dashboardControllerAtivo = null;
         }
     }
 

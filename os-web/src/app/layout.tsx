@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { Geist, Geist_Mono } from "next/font/google";
 import { BarraLateral } from "@/components/BarraLateral";
 import "./globals.css";
@@ -27,7 +28,13 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="min-h-full bg-slate-50 font-sans text-slate-900">
         <div className="flex min-h-screen flex-col md:flex-row">
-          <BarraLateral />
+          <Suspense
+            fallback={
+              <aside className="w-full bg-slate-900 text-slate-100 md:w-64 md:min-h-screen shrink-0" />
+            }
+          >
+            <BarraLateral />
+          </Suspense>
           <main className="flex-1 p-5 sm:p-8">{children}</main>
         </div>
       </body>

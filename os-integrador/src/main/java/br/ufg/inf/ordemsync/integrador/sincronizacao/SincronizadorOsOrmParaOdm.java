@@ -5,8 +5,10 @@ import br.ufg.inf.ordemsync.integrador.evento.EventoCrud;
 import br.ufg.inf.ordemsync.integrador.mapeamento.MapeamentoId;
 import br.ufg.inf.ordemsync.integrador.mapeamento.MapeamentoIdRepositorio;
 import br.ufg.inf.ordemsync.integrador.redis.CanaisRedis;
+import br.ufg.inf.ordemsync.integrador.sincronizacao.DestinoTelemetriaSincronizacao.RegistroTelemetria;
 import br.ufg.inf.ordemsync.orm.OperacaoOutbox;
 
+import java.time.Duration;
 import java.util.Optional;
 
 /**
@@ -20,12 +22,16 @@ public class SincronizadorOsOrmParaOdm {
     /** Nome logico da entidade sincronizada por este componente. */
     public static final String ENTIDADE_ORDEM_SERVICO = MonitorOutboxService.ENTIDADE_ORDEM_SERVICO;
 
+    /** Direcao registrada na telemetria para eventos enviados do SQLite para o MongoDB. */
+    public static final String DIRECAO_ORM_PARA_ODM = "ORM_PARA_ODM";
+
     private final MapeamentoIdRepositorio mapeamentoRepositorio;
     private final DestinoApiOrdemServico destinoApi;
     private final AntiLoopHashService antiLoopService;
+    private final DestinoTelemetriaSincronizacao destinoTelemetria;
 
     /**
-     * Inicializa o sincronizador ORM para ODM de ordens de servico.
+     * Inicializa o sincronizador ORM para ODM de ordens de servico sem telemetria remota.
      *
      * @param mapeamentoRepositorio repositorio SQLite da tabela {@code mapeamento_ids}
      * @param destinoApi            cliente HTTP para upsert na {@code os-api}
@@ -35,9 +41,26 @@ public class SincronizadorOsOrmParaOdm {
             MapeamentoIdRepositorio mapeamentoRepositorio,
             DestinoApiOrdemServico destinoApi,
             AntiLoopHashService antiLoopService) {
+        this(mapeamentoRepositorio, destinoApi, antiLoopService, null);
+    }
+
+    /**
+     * Inicializa o sincronizador ORM para ODM de ordens de servico com suporte a telemetria.
+     *
+     * @param mapeamentoRepositorio repositorio SQLite da tabela {@code mapeamento_ids}
+     * @param destinoApi            cliente HTTP para upsert na {@code os-api}
+     * @param antiLoopService       servico de hash SHA-256 e prevencao de eco
+     * @param destinoTelemetria     destino HTTP opcional para postar telemetria em {@code /api/v1/sincronizacoes}
+     */
+    public SincronizadorOsOrmParaOdm(
+            MapeamentoIdRepositorio mapeamentoRepositorio,
+            DestinoApiOrdemServico destinoApi,
+            AntiLoopHashService antiLoopService,
+            DestinoTelemetriaSincronizacao destinoTelemetria) {
         this.mapeamentoRepositorio = mapeamentoRepositorio;
         this.destinoApi = destinoApi;
         this.antiLoopService = antiLoopService;
+        this.destinoTelemetria = destinoTelemetria;
     }
 
     /**
@@ -48,6 +71,7 @@ public class SincronizadorOsOrmParaOdm {
      * @return {@code true} se a sincronizacao foi aplicada na API, {@code false} se bloqueada ou ignorada
      */
     public boolean processarMensagemRecebida(String mensagemJson) {
+        long inicioNanos = System.nanoTime();
         EventoCrud evento = EventoCrud.deJson(mensagemJson);
         if (!ENTIDADE_ORDEM_SERVICO.equalsIgnoreCase(evento.getEntidade())) {
             return false;
@@ -68,6 +92,9 @@ public class SincronizadorOsOrmParaOdm {
                 ENTIDADE_ORDEM_SERVICO, evento.getIdSql());
 
         if (antiLoopService.deveBloquearEvento(evento, EventoCrud.ORIGEM_API, existente, hash)) {
+            reportarTelemetria(evento.getIdSql(), existente.map(MapeamentoId::getIdMongo).orElse(evento.getIdMongo()),
+                    evento.getOperacao(), "BLOQUEADO_ANTILOOP", hash, inicioNanos,
+                    "Evento ORM->ODM bloqueado por hash SHA-256 identico.");
             return false;
         }
 
@@ -79,6 +106,8 @@ public class SincronizadorOsOrmParaOdm {
                 mapeamentoRepositorio.registrarOuAtualizar(
                         ENTIDADE_ORDEM_SERVICO, evento.getIdSql(), idMongo, "EXCLUIDO:" + hash);
                 antiLoopService.registrarProcessamento(evento, EventoCrud.ORIGEM_API, hash);
+                reportarTelemetria(evento.getIdSql(), idMongo, evento.getOperacao(), "SUCESSO", hash, inicioNanos,
+                        "Exclusao sincronizada para o MongoDB.");
                 return true;
             }
             return false;
@@ -99,7 +128,34 @@ public class SincronizadorOsOrmParaOdm {
         mapeamentoRepositorio.registrarOuAtualizar(
                 ENTIDADE_ORDEM_SERVICO, evento.getIdSql(), idMongoConfirmado, hash);
         antiLoopService.registrarProcessamento(evento, EventoCrud.ORIGEM_API, hash);
+        reportarTelemetria(evento.getIdSql(), idMongoConfirmado, evento.getOperacao(), "SUCESSO", hash, inicioNanos,
+                "Ordem de servico " + canonico.getProtocolo() + " sincronizada para o MongoDB.");
         return true;
+    }
+
+    private void reportarTelemetria(
+            Integer idSql,
+            String idMongo,
+            String operacao,
+            String status,
+            String hash,
+            long inicioNanos,
+            String detalhes) {
+        if (destinoTelemetria == null) {
+            return;
+        }
+        long latenciaMs = Math.max(1L, Duration.ofNanos(System.nanoTime() - inicioNanos).toMillis());
+        destinoTelemetria.registrar(new RegistroTelemetria(
+                ENTIDADE_ORDEM_SERVICO,
+                DIRECAO_ORM_PARA_ODM,
+                idSql,
+                idMongo,
+                operacao != null ? operacao : "ATUALIZACAO",
+                status,
+                hash,
+                latenciaMs,
+                CanaisRedis.CANAL_OS_ORM_PARA_ODM,
+                detalhes));
     }
 
     private String resolverIdMongoRemoto(EventoCrud evento, OrdemServicoCanonica canonico) {

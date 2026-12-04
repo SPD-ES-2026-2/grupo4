@@ -258,6 +258,46 @@ export interface EventoLinhaTempo {
   autor?: string | null;
 }
 
+export interface AprovacaoCliente {
+  aprovado: boolean;
+  comentario?: string | null;
+  nomeCliente?: string | null;
+  versaoOrcamento?: number | null;
+  decididoEm: string;
+}
+
+export interface AprovacaoClienteRequisicao {
+  aprovado: boolean;
+  comentario?: string;
+  nomeCliente?: string;
+}
+
+export interface MetricasOrdens {
+  totalOrdens: number;
+  totaisPorStatus: Record<string, number>;
+  faturamentoPrevisto: number;
+  faturamentoConcluido: number;
+  totalAvaliacoesCliente: number;
+  totalAprovadasCliente: number;
+  totalRevisoesSolicitadas: number;
+  taxaAprovacao: number;
+}
+
+export interface RegistroSincronizacao {
+  id: string;
+  entidade: string;
+  direcao: string;
+  idSql: number | null;
+  idMongo: string | null;
+  operacao: string;
+  status: string;
+  hashConteudo: string;
+  latenciaMs: number;
+  canalRedis: string;
+  detalhes: string;
+  registradoEm: string;
+}
+
 export interface OrdemServico {
   id: string;
   idSql: number | null;
@@ -277,6 +317,7 @@ export interface OrdemServico {
   tecnico: TecnicoResumo | null;
   fichaTecnica: FichaTecnica | null;
   laudoTecnico: LaudoTecnicoEmbutido | null;
+  aprovacaoCliente?: AprovacaoCliente | null;
   itens: ItemOrdemEmbutido[];
   historicoRevisoes: RevisaoOrcamento[];
   linhaDoTempo: EventoLinhaTempo[];
@@ -743,4 +784,45 @@ export async function removerItemCatalogo(id: string): Promise<void> {
   return requisitar<void>(`/api/v1/catalogo/${encodeURIComponent(id)}`, {
     method: "DELETE",
   });
+}
+
+/**
+ * Registra a decisao formal do cliente (aprovacao ou pedido de revisao) em uma ordem de servico.
+ */
+export async function registrarAprovacaoClienteOS(
+  id: string,
+  dados: AprovacaoClienteRequisicao,
+): Promise<OrdemServico> {
+  return requisitar<OrdemServico>(
+    `/api/v1/ordens-servico/${encodeURIComponent(id)}/aprovacao-cliente`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(dados),
+    },
+  );
+}
+
+/**
+ * Consulta metricas agregadas das ordens de servico calculadas via Aggregation Pipeline no MongoDB.
+ */
+export async function obterMetricasOrdens(): Promise<MetricasOrdens> {
+  return requisitar<MetricasOrdens>("/api/v1/ordens-servico/metricas");
+}
+
+/**
+ * Lista os registros recentes de telemetria de sincronizacao bidirecional ORM <-> ODM.
+ */
+export async function listarRegistrosSincronizacao(filtros?: {
+  direcao?: string;
+  entidade?: string;
+}): Promise<RegistroSincronizacao[]> {
+  const params = new URLSearchParams();
+  if (filtros?.direcao?.trim()) {
+    params.set("direcao", filtros.direcao.trim());
+  }
+  if (filtros?.entidade?.trim()) {
+    params.set("entidade", filtros.entidade.trim());
+  }
+  const query = params.toString() ? `?${params.toString()}` : "";
+  return requisitar<RegistroSincronizacao[]>(`/api/v1/sincronizacoes${query}`);
 }

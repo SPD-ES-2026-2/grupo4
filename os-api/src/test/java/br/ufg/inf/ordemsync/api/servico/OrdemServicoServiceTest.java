@@ -1,13 +1,16 @@
 package br.ufg.inf.ordemsync.api.servico;
 
+import br.ufg.inf.ordemsync.api.dto.AprovacaoClienteRequisicao;
 import br.ufg.inf.ordemsync.api.dto.AtualizarFichaTecnicaRequisicao;
 import br.ufg.inf.ordemsync.api.dto.AtualizarStatusOSRequisicao;
 import br.ufg.inf.ordemsync.api.dto.OrdemServicoRequisicao;
 import br.ufg.inf.ordemsync.api.dto.OrdemServicoResposta;
 import br.ufg.inf.ordemsync.api.excecao.ConflitoNegocioException;
+import br.ufg.inf.ordemsync.api.modelo.AprovacaoCliente;
 import br.ufg.inf.ordemsync.api.modelo.AtivoDocumento;
 import br.ufg.inf.ordemsync.api.modelo.AtributoDinamico;
 import br.ufg.inf.ordemsync.api.modelo.ClienteDocumento;
+import br.ufg.inf.ordemsync.api.modelo.ClienteResumo;
 import br.ufg.inf.ordemsync.api.modelo.FichaEletronico;
 import br.ufg.inf.ordemsync.api.modelo.FichaServicoGeral;
 import br.ufg.inf.ordemsync.api.modelo.MigradorSchemaOS;
@@ -31,11 +34,14 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -54,12 +60,18 @@ class OrdemServicoServiceTest {
     @Mock
     private TecnicoMongoRepository tecnicoRepositorio;
 
+    @Mock
+    private PublicadorEventoReverso publicadorEventoReverso;
+
     private OrdemServicoService servico;
 
     @BeforeEach
     void configurar() {
+        MigradorSchemaOS migrador = new MigradorSchemaOS();
         servico = new OrdemServicoService(
-                ordemRepositorio, clienteRepositorio, ativoRepositorio, tecnicoRepositorio, new MigradorSchemaOS());
+                ordemRepositorio, clienteRepositorio, ativoRepositorio, tecnicoRepositorio,
+                null, migrador, new RevisaoOrcamentoService(ordemRepositorio, migrador),
+                publicadorEventoReverso);
     }
 
     @Test
@@ -147,5 +159,54 @@ class OrdemServicoServiceTest {
                 "os-200", new AtualizarStatusOSRequisicao(StatusOrdemServico.EM_DIAGNOSTICO, "Iniciado", "Tecnico"));
         assertEquals(StatusOrdemServico.EM_DIAGNOSTICO, transicionada.status());
         assertNotNull(transicionada.atualizadaEm());
+    }
+
+    @Test
+    @DisplayName("Deve gravar AprovacaoCliente, registrar linhaDoTempo e publicar evento reverso no Redis")
+    void deveRegistrarAprovacaoClienteEPublicarEventoReverso() {
+        OrdemServicoDocumento doc = new OrdemServicoDocumento();
+        doc.setId("os-300");
+        doc.setIdSql(15);
+        doc.setProtocolo("OS-2026-0015");
+        doc.setStatus(StatusOrdemServico.AGUARDANDO_APROVACAO);
+        doc.setCliente(new ClienteResumo("cli-1", 1, "Carlos Mendes", "111.222.333-44", "(62) 9999-0000"));
+        doc.setVersaoSchema(2);
+
+        when(ordemRepositorio.findById("os-300")).thenReturn(Optional.of(doc));
+        when(ordemRepositorio.save(any(OrdemServicoDocumento.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        OrdemServicoResposta resposta = servico.registrarAprovacaoCliente(
+                "os-300", new AprovacaoClienteRequisicao(true, "Aprovado sem ressalvas", "Carlos Mendes"));
+
+        assertEquals(StatusOrdemServico.EM_EXECUCAO, resposta.status());
+        assertNotNull(resposta.aprovacaoCliente());
+        assertTrue(resposta.aprovacaoCliente().isAprovado());
+        assertEquals("Aprovado sem ressalvas", resposta.aprovacaoCliente().getComentario());
+        assertEquals(1, resposta.linhaDoTempo().size());
+        assertEquals("APROVACAO_CLIENTE", resposta.linhaDoTempo().get(0).getTipo());
+        verify(publicadorEventoReverso).publicarAprovacaoCliente(any(OrdemServicoDocumento.class), any(AprovacaoCliente.class));
+    }
+
+    @Test
+    @DisplayName("Deve retornar para EM_DIAGNOSTICO ao solicitar revisao e rejeitar decisao fora de AGUARDANDO_APROVACAO")
+    void deveSolicitarRevisaoERejeitarForaDoStatusAguardandoAprovacao() {
+        OrdemServicoDocumento doc = new OrdemServicoDocumento();
+        doc.setId("os-301");
+        doc.setProtocolo("OS-2026-0016");
+        doc.setStatus(StatusOrdemServico.AGUARDANDO_APROVACAO);
+        doc.setVersaoSchema(2);
+
+        when(ordemRepositorio.findById("os-301")).thenReturn(Optional.of(doc));
+        when(ordemRepositorio.save(any(OrdemServicoDocumento.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        OrdemServicoResposta resposta = servico.registrarAprovacaoCliente(
+                "os-301", new AprovacaoClienteRequisicao(false, "Revisar valor da mao de obra", null));
+
+        assertEquals(StatusOrdemServico.EM_DIAGNOSTICO, resposta.status());
+        assertFalse(resposta.aprovacaoCliente().isAprovado());
+        assertEquals("REVISAO_SOLICITADA", resposta.linhaDoTempo().get(0).getTipo());
+
+        assertThrows(ConflitoNegocioException.class, () -> servico.registrarAprovacaoCliente(
+                "os-301", new AprovacaoClienteRequisicao(true, "Tentativa duplicada", null)));
     }
 }

@@ -115,10 +115,13 @@ Principais endpoints e recursos disponiveis apos a inicializacao:
   - `/api/v1/templates-categoria`
   - `/api/v1/catalogo`
   - `/api/v1/ordens-servico`
+  - `/api/v1/ordens-servico/metricas` (`GET` — Aggregation Pipeline MongoDB)
   - `/api/v1/ordens-servico/{id}/itens` (`PUT`)
   - `/api/v1/ordens-servico/{id}/revisoes` (`GET`)
   - `/api/v1/ordens-servico/{id}/ficha-tecnica` (`PATCH`)
   - `/api/v1/ordens-servico/{id}/status` (`PATCH`)
+  - `/api/v1/ordens-servico/{id}/aprovacao-cliente` (`PATCH` — grava decisao e publica no Redis reverso)
+  - `/api/v1/sincronizacoes` (`POST` e `GET` — telemetria ORM <-> ODM)
 
 #### Configuracoes opcionais da `os-api`
 
@@ -183,7 +186,9 @@ npm run dev
 ```
 
 Acesse o portal em `http://localhost:3000`:
-- `/painel`: Painel Kanban de ordens de servico com gestao de itens N:M e historico visual de revisoes (`v1 -> v2`).
+- `/painel`: Painel Kanban de ordens de servico com cards de metricas reais (MongoDB Aggregation), gestao de itens N:M e historico visual de revisoes (`v1 -> v2`).
+- `/acompanhar` e `/acompanhar/[protocolo]`: Portal publico mobile-first do cliente com linha do tempo, ficha tecnica, itens/revisoes em BRL e botoes **Aprovar Orcamento** e **Solicitar Revisao**.
+- `/sincronizacao`: Monitor ao vivo exibindo `idSql`, `idMongo`, direcao `ORM <-> ODM`, hash anti-loop SHA-256 e latencia em ms.
 - `/catalogo`: CRUD de pecas e servicos.
 - `/clientes`: Cadastro de clientes.
 - `/ativos`: Cadastro de ativos com fichas tecnicas polimorficas.

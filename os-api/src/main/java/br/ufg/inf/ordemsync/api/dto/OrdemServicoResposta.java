@@ -1,5 +1,6 @@
 package br.ufg.inf.ordemsync.api.dto;
 
+import br.ufg.inf.ordemsync.api.modelo.AprovacaoCliente;
 import br.ufg.inf.ordemsync.api.modelo.AtivoResumo;
 import br.ufg.inf.ordemsync.api.modelo.ClienteResumo;
 import br.ufg.inf.ordemsync.api.modelo.EventoLinhaTempo;
@@ -39,6 +40,7 @@ import java.util.List;
  * @param tecnico            Extended Reference do tecnico responsavel
  * @param fichaTecnica       ficha tecnica polimorfica embutida
  * @param laudoTecnico       laudo tecnico 1:1 embutido
+ * @param aprovacaoCliente   decisao formal do cliente sobre o orcamento
  * @param itens              lista de itens N:M (pecas e servicos) embutidos
  * @param historicoRevisoes  snapshots imutaveis de revisoes de orcamento (v1, v2, v3...)
  * @param linhaDoTempo       historico cronologico de eventos da OS
@@ -66,6 +68,7 @@ public record OrdemServicoResposta(
         TecnicoResumo tecnico,
         FichaTecnicaBase fichaTecnica,
         LaudoTecnicoEmbutido laudoTecnico,
+        AprovacaoCliente aprovacaoCliente,
         List<ItemOrdemEmbutido> itens,
         List<RevisaoOrcamento> historicoRevisoes,
         List<EventoLinhaTempo> linhaDoTempo,
@@ -100,6 +103,7 @@ public record OrdemServicoResposta(
                 documento.getTecnico(),
                 documento.getFichaTecnica(),
                 documento.getLaudoTecnico(),
+                documento.getAprovacaoCliente(),
                 documento.getItens() != null ? List.copyOf(documento.getItens()) : List.of(),
                 documento.getHistoricoRevisoes() != null ? List.copyOf(documento.getHistoricoRevisoes()) : List.of(),
                 documento.getLinhaDoTempo() != null ? List.copyOf(documento.getLinhaDoTempo()) : List.of(),

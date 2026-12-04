@@ -8,6 +8,7 @@ import br.ufg.inf.ordemsync.integrador.sincronizacao.AntiLoopHashService;
 import br.ufg.inf.ordemsync.integrador.sincronizacao.AssinanteAtivosRedis;
 import br.ufg.inf.ordemsync.integrador.sincronizacao.AssinanteCatalogoRedis;
 import br.ufg.inf.ordemsync.integrador.sincronizacao.AssinanteClientesRedis;
+import br.ufg.inf.ordemsync.integrador.sincronizacao.AssinanteOsOdmParaOrmRedis;
 import br.ufg.inf.ordemsync.integrador.sincronizacao.AssinanteOsOrmParaOdmRedis;
 import br.ufg.inf.ordemsync.integrador.sincronizacao.AssinanteTecnicosRedis;
 import br.ufg.inf.ordemsync.integrador.sincronizacao.AtivoApiClient;
@@ -18,13 +19,16 @@ import br.ufg.inf.ordemsync.integrador.sincronizacao.OrdemServicoApiClient;
 import br.ufg.inf.ordemsync.integrador.sincronizacao.SincronizadorAtivo;
 import br.ufg.inf.ordemsync.integrador.sincronizacao.SincronizadorCatalogo;
 import br.ufg.inf.ordemsync.integrador.sincronizacao.SincronizadorCliente;
+import br.ufg.inf.ordemsync.integrador.sincronizacao.SincronizadorOsOdmParaOrm;
 import br.ufg.inf.ordemsync.integrador.sincronizacao.SincronizadorOsOrmParaOdm;
 import br.ufg.inf.ordemsync.integrador.sincronizacao.SincronizadorTecnico;
 import br.ufg.inf.ordemsync.integrador.sincronizacao.TecnicoApiClient;
+import br.ufg.inf.ordemsync.integrador.sincronizacao.TelemetriaSincronizacaoApiClient;
 import br.ufg.inf.ordemsync.orm.AtivoRepositorio;
 import br.ufg.inf.ordemsync.orm.CatalogoItemRepositorio;
 import br.ufg.inf.ordemsync.orm.ClienteRepositorio;
 import br.ufg.inf.ordemsync.orm.Database;
+import br.ufg.inf.ordemsync.orm.OrdemServicoRepositorio;
 import br.ufg.inf.ordemsync.orm.OutboxRepositorio;
 import br.ufg.inf.ordemsync.orm.TecnicoRepositorio;
 import org.slf4j.Logger;
@@ -59,6 +63,7 @@ public final class IntegradorMain {
         AtivoRepositorio ativoRepositorio = new AtivoRepositorio(database.getConnectionSource());
         TecnicoRepositorio tecnicoRepositorio = new TecnicoRepositorio(database.getConnectionSource());
         CatalogoItemRepositorio catalogoRepositorio = new CatalogoItemRepositorio(database.getConnectionSource());
+        OrdemServicoRepositorio ordemRepositorio = new OrdemServicoRepositorio(database.getConnectionSource());
         OutboxRepositorio outboxRepositorio = new OutboxRepositorio(database.getConnectionSource());
         MapeamentoIdRepositorio mapeamentoRepositorio = new MapeamentoIdRepositorio(database.getConnectionSource());
 
@@ -71,6 +76,7 @@ public final class IntegradorMain {
         TecnicoApiClient tecnicoApiClient = new TecnicoApiClient(urlApi);
         CatalogoApiClient catalogoApiClient = new CatalogoApiClient(urlApi);
         OrdemServicoApiClient ordemApiClient = new OrdemServicoApiClient(urlApi);
+        TelemetriaSincronizacaoApiClient telemetriaApiClient = new TelemetriaSincronizacaoApiClient(urlApi);
 
         SincronizadorCliente sincronizadorCliente = new SincronizadorCliente(
                 clienteRepositorio, outboxRepositorio, mapeamentoRepositorio, publicador,
@@ -85,19 +91,24 @@ public final class IntegradorMain {
                 catalogoRepositorio, outboxRepositorio, mapeamentoRepositorio, publicador,
                 catalogoApiClient, antiLoopService);
         SincronizadorOsOrmParaOdm sincronizadorOs = new SincronizadorOsOrmParaOdm(
-                mapeamentoRepositorio, ordemApiClient, antiLoopService);
+                mapeamentoRepositorio, ordemApiClient, antiLoopService, telemetriaApiClient);
+        SincronizadorOsOdmParaOrm sincronizadorOsReverso = new SincronizadorOsOdmParaOrm(
+                ordemRepositorio, mapeamentoRepositorio, antiLoopService, telemetriaApiClient);
 
         AssinanteClientesRedis assinanteClientes = new AssinanteClientesRedis(redisConexao, sincronizadorCliente);
         AssinanteAtivosRedis assinanteAtivos = new AssinanteAtivosRedis(redisConexao, sincronizadorAtivo);
         AssinanteTecnicosRedis assinanteTecnicos = new AssinanteTecnicosRedis(redisConexao, sincronizadorTecnico);
         AssinanteCatalogoRedis assinanteCatalogo = new AssinanteCatalogoRedis(redisConexao, sincronizadorCatalogo);
         AssinanteOsOrmParaOdmRedis assinanteOs = new AssinanteOsOrmParaOdmRedis(redisConexao, sincronizadorOs);
+        AssinanteOsOdmParaOrmRedis assinanteOsReverso = new AssinanteOsOdmParaOrmRedis(
+                redisConexao, sincronizadorOsReverso);
 
         assinanteClientes.iniciarInscricao();
         assinanteAtivos.iniciarInscricao();
         assinanteTecnicos.iniciarInscricao();
         assinanteCatalogo.iniciarInscricao();
         assinanteOs.iniciarInscricao();
+        assinanteOsReverso.iniciarInscricao();
 
         MonitorOutboxService monitorOutbox = new MonitorOutboxService(
                 outboxRepositorio,
@@ -117,6 +128,7 @@ public final class IntegradorMain {
             assinanteTecnicos.close();
             assinanteCatalogo.close();
             assinanteOs.close();
+            assinanteOsReverso.close();
             publicador.close();
             redisConexao.close();
             database.close();

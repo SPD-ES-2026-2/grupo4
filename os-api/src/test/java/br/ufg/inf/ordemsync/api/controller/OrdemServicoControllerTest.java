@@ -1,8 +1,10 @@
 package br.ufg.inf.ordemsync.api.controller;
 
+import br.ufg.inf.ordemsync.api.dto.MetricasOrdensResposta;
 import br.ufg.inf.ordemsync.api.dto.OrdemServicoResposta;
 import br.ufg.inf.ordemsync.api.excecao.ConflitoNegocioException;
 import br.ufg.inf.ordemsync.api.excecao.TratadorExcecoesGlobal;
+import br.ufg.inf.ordemsync.api.modelo.AprovacaoCliente;
 import br.ufg.inf.ordemsync.api.modelo.AtivoResumo;
 import br.ufg.inf.ordemsync.api.modelo.AtributoDinamico;
 import br.ufg.inf.ordemsync.api.modelo.ClienteResumo;
@@ -13,6 +15,7 @@ import br.ufg.inf.ordemsync.api.modelo.PrioridadeOS;
 import br.ufg.inf.ordemsync.api.modelo.RevisaoOrcamento;
 import br.ufg.inf.ordemsync.api.modelo.StatusOrdemServico;
 import br.ufg.inf.ordemsync.api.modelo.TipoCatalogoItem;
+import br.ufg.inf.ordemsync.api.servico.MetricasOrdensService;
 import br.ufg.inf.ordemsync.api.servico.OrdemServicoService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -26,6 +29,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
@@ -50,6 +54,9 @@ class OrdemServicoControllerTest {
 
     @MockitoBean
     private OrdemServicoService ordemServicoService;
+
+    @MockitoBean
+    private MetricasOrdensService metricasOrdensService;
 
     @Test
     @DisplayName("Deve abrir OS via POST retornando HTTP 201 com versaoSchema=2")
@@ -208,7 +215,54 @@ class OrdemServicoControllerTest {
                 .andExpect(jsonPath("$.title").value("Conflito de regra de negocio"));
     }
 
+    @Test
+    @DisplayName("Deve registrar aprovacao do cliente via PATCH /{id}/aprovacao-cliente e retornar metricas em GET /metricas")
+    void deveRegistrarAprovacaoClienteEExporMetricas() throws Exception {
+        OrdemServicoResposta respostaAprovada = construirRespostaExemplo(
+                "os-6", "OS-2026-0006", StatusOrdemServico.EM_EXECUCAO,
+                new AprovacaoCliente(true, "Pode executar o servico.", "Maria Silva", 1, Instant.now()));
+        when(ordemServicoService.registrarAprovacaoCliente(eq("os-6"), any())).thenReturn(respostaAprovada);
+
+        MetricasOrdensResposta metricas = new MetricasOrdensResposta(
+                10L,
+                Map.of("ABERTA", 2L, "EM_EXECUCAO", 3L, "CONCLUIDA", 5L),
+                new BigDecimal("4850.00"),
+                new BigDecimal("2900.00"),
+                4L,
+                3L,
+                1L,
+                75.0);
+        when(metricasOrdensService.calcularMetricas()).thenReturn(metricas);
+
+        mockMvc.perform(patch("/api/v1/ordens-servico/os-6/aprovacao-cliente")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .accept(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "aprovado": true,
+                                  "comentario": "Pode executar o servico.",
+                                  "nomeCliente": "Maria Silva"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("EM_EXECUCAO"))
+                .andExpect(jsonPath("$.aprovacaoCliente.aprovado").value(true))
+                .andExpect(jsonPath("$.aprovacaoCliente.comentario").value("Pode executar o servico."));
+
+        mockMvc.perform(get("/api/v1/ordens-servico/metricas")
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalOrdens").value(10))
+                .andExpect(jsonPath("$.faturamentoPrevisto").value(4850.00))
+                .andExpect(jsonPath("$.taxaAprovacao").value(75.0));
+    }
+
     private OrdemServicoResposta construirRespostaExemplo(String id, String protocolo, StatusOrdemServico status) {
+        return construirRespostaExemplo(id, protocolo, status, null);
+    }
+
+    private OrdemServicoResposta construirRespostaExemplo(
+            String id, String protocolo, StatusOrdemServico status, AprovacaoCliente aprovacaoCliente) {
         FichaServicoGeral ficha = new FichaServicoGeral(
                 List.of(new AtributoDinamico("potencia", "5.5", "kWp")), "Inspecao concluida");
         ItemOrdemEmbutido peca = new ItemOrdemEmbutido(
@@ -248,6 +302,7 @@ class OrdemServicoControllerTest {
                 null,
                 ficha,
                 null,
+                aprovacaoCliente,
                 itens,
                 List.of(rev1),
                 List.of(new EventoLinhaTempo(Instant.now(), "ABERTURA", null, status.name(), "Aberta", "PortalWeb")),

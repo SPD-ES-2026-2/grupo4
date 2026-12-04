@@ -4,6 +4,7 @@ import br.ufg.inf.ordemsync.desktop.controller.PrincipalController;
 import br.ufg.inf.ordemsync.desktop.servico.AtivoDesktopService;
 import br.ufg.inf.ordemsync.desktop.servico.CatalogoDesktopService;
 import br.ufg.inf.ordemsync.desktop.servico.ClienteDesktopService;
+import br.ufg.inf.ordemsync.desktop.servico.DashboardDesktopService;
 import br.ufg.inf.ordemsync.desktop.servico.ExportadorOSService;
 import br.ufg.inf.ordemsync.desktop.servico.OrdemServicoDesktopService;
 import br.ufg.inf.ordemsync.desktop.servico.TecnicoDesktopService;
@@ -73,6 +74,9 @@ public class MainApp extends Application {
                 catalogoRepositorio, itemRepositorio, outboxRepositorio);
         ExportadorOSService exportadorService = new ExportadorOSService(
                 ordemRepositorio, laudoRepositorio, itemRepositorio);
+        String urlApi = System.getProperty("ordemsync.api.url", "http://localhost:8080");
+        DashboardDesktopService dashboardService = new DashboardDesktopService(
+                ordemRepositorio, outboxRepositorio, urlApi);
 
         URL fxmlUrl = Objects.requireNonNull(
                 getClass().getResource("/br/ufg/inf/ordemsync/desktop/principal.fxml"),
@@ -83,7 +87,7 @@ public class MainApp extends Application {
         PrincipalController controlador = carregador.getController();
         controlador.configurarServicos(
                 clienteService, ativoService, tecnicoService,
-                ordemServicoService, catalogoService, exportadorService);
+                ordemServicoService, catalogoService, exportadorService, dashboardService);
 
         Scene cena = new Scene(raiz, 1180, 740);
         URL cssUrl = Objects.requireNonNull(

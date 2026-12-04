@@ -20,6 +20,9 @@ public final class CanaisRedis {
     /** Canal dedicado a sincronizacao de ordens de servico do SQLite (ORM) para o MongoDB (ODM). */
     public static final String CANAL_OS_ORM_PARA_ODM = "ordemsync:os:orm-para-odm";
 
+    /** Canal dedicado a sincronizacao reversa de decisoes de clientes do MongoDB (ODM) para o SQLite (ORM). */
+    public static final String CANAL_OS_ODM_PARA_ORM = "ordemsync:os:odm-para-orm";
+
     private CanaisRedis() {
     }
 }

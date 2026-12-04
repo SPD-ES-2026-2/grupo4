@@ -5,6 +5,7 @@ import com.j256.ormlite.stmt.Where;
 import com.j256.ormlite.support.ConnectionSource;
 
 import java.sql.SQLException;
+import java.time.Instant;
 import java.time.Year;
 import java.util.List;
 import java.util.Locale;
@@ -229,6 +230,71 @@ public class OrdemServicoRepositorio extends RepositorioGenerico<OrdemServico, I
             return consulta.query();
         } catch (SQLException e) {
             throw new PersistenciaException("Falha ao listar ordens de servico", e);
+        }
+    }
+
+    /**
+     * Aplica a decisao do cliente (aprovacao ou solicitacao de revisao) diretamente no SQLite,
+     * atualizando {@code aprovadaPeloCliente}, {@code comentarioCliente}, {@code decisaoClienteEm}
+     * e transitando o status a partir de {@link StatusOrdemServico#AGUARDANDO_APROVACAO} para
+     * {@link StatusOrdemServico#EM_EXECUCAO} (se aprovado) ou {@link StatusOrdemServico#EM_DIAGNOSTICO}
+     * (se solicitada revisao).
+     *
+     * @param osId       identificador da ordem de servico no SQLite
+     * @param aprovado   {@code true} para aprovar o orcamento; {@code false} para solicitar revisao
+     * @param comentario comentario opcional informado pelo cliente
+     * @return ordem de servico persistida apos a transicao de status
+     * @throws IllegalArgumentException caso {@code osId} seja nulo ou nao corresponda a uma ordem existente
+     * @throws IllegalStateException    caso a ordem nao esteja em {@link StatusOrdemServico#AGUARDANDO_APROVACAO}
+     * @throws PersistenciaException    caso ocorra erro SQL durante a atualizacao
+     */
+    public OrdemServico aplicarDecisaoCliente(Long osId, boolean aprovado, String comentario) {
+        if (osId == null) {
+            throw new IllegalArgumentException("O identificador da ordem de servico e obrigatorio.");
+        }
+        int idInt;
+        try {
+            idInt = Math.toIntExact(osId);
+        } catch (ArithmeticException e) {
+            throw new IllegalArgumentException("Identificador de ordem de servico fora do intervalo suportado: " + osId, e);
+        }
+
+        OrdemServico ordem = buscarPorId(idInt)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Ordem de servico nao encontrada no SQLite: ID " + osId));
+
+        if (ordem.getStatus() != StatusOrdemServico.AGUARDANDO_APROVACAO) {
+            throw new IllegalStateException(
+                    "A decisao do cliente so pode ser aplicada quando a ordem estiver em AGUARDANDO_APROVACAO"
+                            + " (status atual: " + ordem.getStatus() + ").");
+        }
+
+        StatusOrdemServico statusDestino = aprovado
+                ? StatusOrdemServico.EM_EXECUCAO
+                : StatusOrdemServico.EM_DIAGNOSTICO;
+
+        ordem.transicionarStatus(statusDestino);
+        ordem.setAprovadaPeloCliente(aprovado);
+        ordem.setComentarioCliente(comentario != null ? comentario.trim() : "");
+        ordem.setDecisaoClienteEm(Instant.now().toString());
+        return atualizar(ordem);
+    }
+
+    /**
+     * Lista ordens de servico que ja possuem decisao registrada pelo cliente,
+     * ordenadas da atualizacao mais recente para a mais antiga.
+     *
+     * @return lista de ordens com decisao de cliente registrada
+     * @throws PersistenciaException caso ocorra erro SQL na consulta
+     */
+    public List<OrdemServico> listarComDecisaoCliente() {
+        try {
+            QueryBuilder<OrdemServico, Integer> consulta = getDao().queryBuilder();
+            consulta.where().isNotNull("aprovada_pelo_cliente");
+            consulta.orderBy("atualizada_em", false);
+            return consulta.query();
+        } catch (SQLException e) {
+            throw new PersistenciaException("Falha ao listar ordens com decisao do cliente", e);
         }
     }
 }

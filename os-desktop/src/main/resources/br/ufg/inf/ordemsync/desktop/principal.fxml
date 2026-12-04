@@ -27,6 +27,8 @@
 
             <Separator styleClass="separador-sidebar"/>
 
+            <Button fx:id="btnDashboard" text="Dashboard" maxWidth="Infinity"
+                    onAction="#abrirDashboard" styleClass="nav-button"/>
             <Button fx:id="btnClientes" text="Clientes" maxWidth="Infinity"
                     onAction="#abrirClientes" styleClass="nav-button"/>
             <Button fx:id="btnAtivos" text="Ativos" maxWidth="Infinity"

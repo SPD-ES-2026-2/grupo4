@@ -65,6 +65,8 @@ public class OrdemServicoDocumento {
 
     private LaudoTecnicoEmbutido laudoTecnico;
 
+    private AprovacaoCliente aprovacaoCliente;
+
     private List<ItemOrdemEmbutido> itens = new ArrayList<>();
 
     private List<RevisaoOrcamento> historicoRevisoes = new ArrayList<>();
@@ -492,6 +494,24 @@ public class OrdemServicoDocumento {
      */
     public void setLaudoTecnico(LaudoTecnicoEmbutido laudoTecnico) {
         this.laudoTecnico = laudoTecnico;
+    }
+
+    /**
+     * Retorna o subdocumento de aprovacao ou pedido de revisao registrado pelo cliente.
+     *
+     * @return aprovacao do cliente embutida ou {@code null}
+     */
+    public AprovacaoCliente getAprovacaoCliente() {
+        return aprovacaoCliente;
+    }
+
+    /**
+     * Define o subdocumento de aprovacao ou pedido de revisao do cliente.
+     *
+     * @param aprovacaoCliente decisao registrada pelo cliente
+     */
+    public void setAprovacaoCliente(AprovacaoCliente aprovacaoCliente) {
+        this.aprovacaoCliente = aprovacaoCliente;
     }
 
     /**
