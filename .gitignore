@@ -1,0 +1,36 @@
+# Java / Maven / SQLite
+**/target/
+*.class
+*.jar
+*.war
+*.db
+*.db-journal
+*.db-wal
+*.sqlite
+.idea/
+*.iml
+.classpath
+.project
+.settings/
+
+# Node / Next.js
+os-web/node_modules/
+os-web/.next/
+os-web/out/
+os-web/.env.local
+os-web/coverage/
+
+# OS & Logs
+.DS_Store
+Thumbs.db
+*.log
+
+# Local AI tooling, private study notebook & member delivery packs (NEVER commit!)
+AGENTS.md
+GEMINI.md
+.agents/
+.gemini/
+.antigravity/
+.estudo-privado/
+entregas-membros/
+gerar-pacotes-membros.ps1

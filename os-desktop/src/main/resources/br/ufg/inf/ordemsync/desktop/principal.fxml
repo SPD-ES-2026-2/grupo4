@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.Separator?>
+<?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.StackPane?>
+<?import javafx.scene.layout.VBox?>
+
+<BorderPane xmlns="http://javafx.com/javafx/21"
+            xmlns:fx="http://javafx.com/fxml/1"
+            fx:controller="br.ufg.inf.ordemsync.desktop.controller.PrincipalController"
+            styleClass="raiz-aplicacao">
+
+    <left>
+        <VBox prefWidth="236" spacing="6" styleClass="sidebar">
+            <padding>
+                <Insets top="24" right="14" bottom="20" left="14"/>
+            </padding>
+
+            <VBox spacing="2">
+                <Label text="OrdemSync" styleClass="marca-titulo"/>
+                <Label text="Assistencia Tecnica Offline" styleClass="marca-subtitulo"/>
+            </VBox>
+
+            <Separator styleClass="separador-sidebar"/>
+
+            <Button fx:id="btnClientes" text="Clientes" maxWidth="Infinity"
+                    onAction="#abrirClientes" styleClass="nav-button"/>
+            <Button fx:id="btnEquipamentos" text="Equipamentos" maxWidth="Infinity"
+                    onAction="#abrirEquipamentos" styleClass="nav-button"/>
+            <Button fx:id="btnOrdens" text="Ordens de Servico" maxWidth="Infinity"
+                    onAction="#abrirOrdens" styleClass="nav-button"/>
+            <Button fx:id="btnTecnicos" text="Tecnicos" maxWidth="Infinity"
+                    onAction="#abrirTecnicos" styleClass="nav-button"/>
+            <Button fx:id="btnSincronizacao" text="Sincronizacao" maxWidth="Infinity"
+                    onAction="#abrirSincronizacao" styleClass="nav-button"/>
+
+            <Region VBox.vgrow="ALWAYS"/>
+
+            <VBox spacing="4" styleClass="rodape-sidebar">
+                <Label text="Modo: SQLite Local" styleClass="texto-rodape-sidebar"/>
+                <Label fx:id="rotuloOutbox" text="Outbox pendente: 0" styleClass="texto-outbox"/>
+            </VBox>
+        </VBox>
+    </left>
+
+    <center>
+        <StackPane fx:id="areaConteudo" styleClass="area-conteudo"/>
+    </center>
+</BorderPane>

@@ -1,0 +1,215 @@
+.raiz-aplicacao {
+    -fx-background-color: #f8fafc;
+    -fx-font-family: "Segoe UI", "Inter", sans-serif;
+    -fx-font-size: 13px;
+}
+
+.sidebar {
+    -fx-background-color: #0f172a;
+}
+
+.marca-titulo {
+    -fx-text-fill: #f8fafc;
+    -fx-font-size: 20px;
+    -fx-font-weight: bold;
+}
+
+.marca-subtitulo {
+    -fx-text-fill: #94a3b8;
+    -fx-font-size: 11px;
+}
+
+.separador-sidebar .line {
+    -fx-border-color: #1e293b;
+}
+
+.nav-button {
+    -fx-background-color: transparent;
+    -fx-text-fill: #cbd5e1;
+    -fx-alignment: CENTER_LEFT;
+    -fx-padding: 10 14 10 14;
+    -fx-background-radius: 6;
+    -fx-cursor: hand;
+    -fx-font-weight: 500;
+}
+
+.nav-button:hover {
+    -fx-background-color: #1e293b;
+    -fx-text-fill: #ffffff;
+}
+
+.nav-button-ativo {
+    -fx-background-color: #0369a1;
+    -fx-text-fill: #ffffff;
+    -fx-font-weight: bold;
+}
+
+.rodape-sidebar {
+    -fx-background-color: #1e293b;
+    -fx-background-radius: 6;
+    -fx-padding: 10 12 10 12;
+}
+
+.texto-rodape-sidebar {
+    -fx-text-fill: #94a3b8;
+    -fx-font-size: 11px;
+}
+
+.texto-outbox {
+    -fx-text-fill: #38bdf8;
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+}
+
+.area-conteudo, .painel-central {
+    -fx-background-color: #f8fafc;
+}
+
+.titulo-pagina {
+    -fx-text-fill: #0f172a;
+    -fx-font-size: 22px;
+    -fx-font-weight: bold;
+}
+
+.subtitulo-pagina {
+    -fx-text-fill: #475569;
+    -fx-font-size: 13px;
+}
+
+.cartao {
+    -fx-background-color: #ffffff;
+    -fx-border-color: #e2e8f0;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
+    -fx-padding: 16;
+}
+
+.titulo-cartao {
+    -fx-text-fill: #0f172a;
+    -fx-font-size: 15px;
+    -fx-font-weight: bold;
+}
+
+.rotulo-campo {
+    -fx-text-fill: #334155;
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+}
+
+.campo-texto {
+    -fx-background-color: #ffffff;
+    -fx-border-color: #cbd5e1;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 7 10 7 10;
+}
+
+.campo-texto:focused {
+    -fx-border-color: #0369a1;
+}
+
+.botao-primario {
+    -fx-background-color: #0369a1;
+    -fx-text-fill: #ffffff;
+    -fx-font-weight: bold;
+    -fx-background-radius: 6;
+    -fx-padding: 8 16 8 16;
+    -fx-cursor: hand;
+}
+
+.botao-primario:hover {
+    -fx-background-color: #075985;
+}
+
+.botao-secundario {
+    -fx-background-color: #e2e8f0;
+    -fx-text-fill: #0f172a;
+    -fx-font-weight: bold;
+    -fx-background-radius: 6;
+    -fx-padding: 8 14 8 14;
+    -fx-cursor: hand;
+}
+
+.botao-secundario:hover {
+    -fx-background-color: #cbd5e1;
+}
+
+.botao-perigo {
+    -fx-background-color: #e11d48;
+    -fx-text-fill: #ffffff;
+    -fx-font-weight: bold;
+    -fx-background-radius: 6;
+    -fx-padding: 8 14 8 14;
+    -fx-cursor: hand;
+}
+
+.botao-perigo:hover {
+    -fx-background-color: #be123c;
+}
+
+.tabela-dados {
+    -fx-background-color: #ffffff;
+    -fx-border-color: #e2e8f0;
+    -fx-border-radius: 6;
+}
+
+.feedback-sucesso {
+    -fx-text-fill: #047857;
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+}
+
+.feedback-erro {
+    -fx-text-fill: #be123c;
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+}
+
+/* Badges de status compartilhados com a paleta do portal web */
+.badge-aberta {
+    -fx-background-color: #e0f2fe;
+    -fx-text-fill: #0369a1;
+    -fx-background-radius: 12;
+    -fx-padding: 3 10 3 10;
+    -fx-font-weight: bold;
+}
+
+.badge-em-diagnostico {
+    -fx-background-color: #ede9fe;
+    -fx-text-fill: #6d28d9;
+    -fx-background-radius: 12;
+    -fx-padding: 3 10 3 10;
+    -fx-font-weight: bold;
+}
+
+.badge-aguardando-aprovacao {
+    -fx-background-color: #fef3c7;
+    -fx-text-fill: #b45309;
+    -fx-background-radius: 12;
+    -fx-padding: 3 10 3 10;
+    -fx-font-weight: bold;
+}
+
+.badge-em-execucao {
+    -fx-background-color: #cffafe;
+    -fx-text-fill: #0e7490;
+    -fx-background-radius: 12;
+    -fx-padding: 3 10 3 10;
+    -fx-font-weight: bold;
+}
+
+.badge-concluida {
+    -fx-background-color: #d1fae5;
+    -fx-text-fill: #047857;
+    -fx-background-radius: 12;
+    -fx-padding: 3 10 3 10;
+    -fx-font-weight: bold;
+}
+
+.badge-cancelada {
+    -fx-background-color: #ffe4e6;
+    -fx-text-fill: #be123c;
+    -fx-background-radius: 12;
+    -fx-padding: 3 10 3 10;
+    -fx-font-weight: bold;
+}

@@ -1,0 +1,87 @@
+package br.ufg.inf.ordemsync.desktop;
+
+import br.ufg.inf.ordemsync.desktop.controller.PrincipalController;
+import br.ufg.inf.ordemsync.desktop.servico.ClienteDesktopService;
+import br.ufg.inf.ordemsync.orm.ClienteRepositorio;
+import br.ufg.inf.ordemsync.orm.Database;
+import br.ufg.inf.ordemsync.orm.OutboxRepositorio;
+import javafx.application.Application;
+import javafx.fxml.FXMLLoader;
+import javafx.scene.Parent;
+import javafx.scene.Scene;
+import javafx.stage.Stage;
+
+import java.net.URL;
+import java.util.Objects;
+
+/**
+ * Classe principal da aplicacao desktop OrdemSync em JavaFX 21.
+ * Inicializa o banco SQLite local em modo offline-first e carrega a interface MVC principal.
+ */
+public class MainApp extends Application {
+
+    private static final String CAMINHO_BANCO_PADRAO = "dados/ordemsync.db";
+    private Database database;
+
+    /**
+     * Construtor padrao utilizado pelo runtime JavaFX.
+     */
+    public MainApp() {
+    }
+
+    /**
+     * Inicia a janela principal da aplicacao desktop.
+     *
+     * @param palcoPrincipal janela principal fornecida pelo runtime JavaFX
+     * @throws Exception caso ocorra erro ao carregar o FXML ou inicializar o banco local
+     */
+    @Override
+    public void start(Stage palcoPrincipal) throws Exception {
+        String caminhoBanco = System.getProperty("ordemsync.db.path", CAMINHO_BANCO_PADRAO);
+        this.database = Database.abrirArquivo(caminhoBanco);
+
+        ClienteRepositorio clienteRepositorio = new ClienteRepositorio(database.getConnectionSource());
+        OutboxRepositorio outboxRepositorio = new OutboxRepositorio(database.getConnectionSource());
+        ClienteDesktopService clienteService = new ClienteDesktopService(clienteRepositorio, outboxRepositorio);
+
+        URL fxmlUrl = Objects.requireNonNull(
+                getClass().getResource("/br/ufg/inf/ordemsync/desktop/principal.fxml"),
+                "Arquivo principal.fxml nao encontrado");
+        FXMLLoader carregador = new FXMLLoader(fxmlUrl);
+        Parent raiz = carregador.load();
+
+        PrincipalController controlador = carregador.getController();
+        controlador.configurarServicos(clienteService);
+
+        Scene cena = new Scene(raiz, 1180, 740);
+        URL cssUrl = Objects.requireNonNull(
+                getClass().getResource("/br/ufg/inf/ordemsync/desktop/estilo.css"),
+                "Arquivo estilo.css nao encontrado");
+        cena.getStylesheets().add(cssUrl.toExternalForm());
+
+        palcoPrincipal.setTitle("OrdemSync Desktop — Gestao de Ordens de Servico");
+        palcoPrincipal.setMinWidth(960);
+        palcoPrincipal.setMinHeight(620);
+        palcoPrincipal.setScene(cena);
+        palcoPrincipal.show();
+    }
+
+    /**
+     * Libera a conexao com o banco SQLite ao encerrar o aplicativo.
+     */
+    @Override
+    public void stop() {
+        if (database != null) {
+            database.close();
+        }
+    }
+
+    /**
+     * Ponto de entrada da aplicacao JavaFX.
+     *
+     * @param args argumentos de linha de comando
+     */
+    public static void main(String[] args) {
+        launch(args);
+    }
+}
