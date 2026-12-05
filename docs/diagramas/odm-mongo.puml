@@ -1,0 +1,231 @@
+@startuml odm-mongo
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam linetype ortho
+
+title OrdemSync — Modelagem Documental ODM (MongoDB + @TypeAlias + Schema v2 + Telemetria)
+
+package "br.ufg.inf.ordemsync.api.modelo" {
+
+    class ClienteDocumento <<@Document("clientes") @TypeAlias("cliente")>> {
+        - id : String <<@Id>>
+        - idSql : Integer
+        - nome : String
+        - documento : String <<@Indexed(unique=true)>>
+        - telefone : String
+        - email : String
+        - endereco : String
+    }
+
+    class AtivoDocumento <<@Document("ativos") @TypeAlias("ativo")>> {
+        - id : String <<@Id>>
+        - idSql : Integer
+        - clienteId : String <<@Indexed>>
+        - categoria : String
+        - identificadorUnico : String <<@Indexed(unique=true)>>
+        - marca : String
+        - modelo : String
+        - fichaTecnica : FichaTecnicaBase
+    }
+
+    class TecnicoDocumento <<@Document("tecnicos") @TypeAlias("tecnico")>> {
+        - id : String <<@Id>>
+        - idSql : Integer
+        - nome : String
+        - especialidade : String
+        - registroProfissional : String <<@Indexed(unique=true)>>
+        - ativo : boolean
+    }
+
+    class CatalogoItemDocumento <<@Document("catalogo_itens") @TypeAlias("catalogo_item")>> {
+        - id : String <<@Id>>
+        - idSql : Integer
+        - codigo : String <<@Indexed(unique=true)>>
+        - nome : String
+        - tipo : TipoCatalogoItem
+        - unidadeMedida : String
+        - valorUnitarioPadrao : BigDecimal
+        - estoqueAtual : Integer
+    }
+
+    class OrdemServicoDocumento <<@Document("ordens_servico") @TypeAlias("ordem_servico")>> {
+        - id : String <<@Id>>
+        - idSql : Integer
+        - protocolo : String <<@Indexed(unique=true)>>
+        - status : StatusOrdemServico <<@Indexed>>
+        - prioridade : PrioridadeOS
+        - categoria : String <<@Indexed>>
+        - titulo : String
+        - problemaRelatado : String
+        - valorEstimado : BigDecimal
+        - valorTotalPecas : BigDecimal
+        - valorTotalServicos : BigDecimal
+        - valorTotalGeral : BigDecimal
+        - cliente : ClienteResumo
+        - ativo : AtivoResumo
+        - tecnico : TecnicoResumo
+        - fichaTecnica : FichaTecnicaBase
+        - laudoTecnico : LaudoTecnicoEmbutido
+        - aprovacaoCliente : AprovacaoCliente
+        - itens : List<ItemOrdemEmbutido>
+        - historicoRevisoes : List<RevisaoOrcamento>
+        - linhaDoTempo : List<EventoLinhaTempo>
+        - versaoSchema : int = 2
+        - abertaEm : Instant
+        - atualizadaEm : Instant
+        - concluidaEm : Instant
+    }
+
+    class RegistroSincronizacaoDocumento <<@Document("registros_sincronizacao") @TypeAlias("registro_sincronizacao")>> {
+        - id : String <<@Id>>
+        - entidade : String <<@Indexed>>
+        - direcao : String <<@Indexed>>
+        - idSql : Integer
+        - idMongo : String
+        - operacao : String
+        - status : String
+        - hashConteudo : String
+        - latenciaMs : long
+        - canalRedis : String
+        - detalhes : String
+        - registradoEm : Instant <<@Indexed>>
+    }
+
+    class ClienteResumo <<Extended Reference>> {
+        - id : String
+        - idSql : Integer
+        - nome : String
+        - documento : String
+        - telefone : String
+    }
+
+    class AtivoResumo <<Extended Reference>> {
+        - id : String
+        - idSql : Integer
+        - categoria : String
+        - identificadorUnico : String
+        - marca : String
+        - modelo : String
+    }
+
+    class TecnicoResumo <<Extended Reference>> {
+        - id : String
+        - idSql : Integer
+        - nome : String
+        - especialidade : String
+        - registroProfissional : String
+    }
+
+    class LaudoTecnicoEmbutido <<Embutido 1:1>> {
+        - diagnostico : String
+        - causaRaiz : String
+        - solucao : String
+        - garantiaDias : Integer
+        - observacoes : String
+        - emitidoEm : Instant
+        - atualizadoEm : Instant
+    }
+
+    class AprovacaoCliente <<Embutido>> {
+        - aprovado : boolean
+        - comentario : String
+        - nomeCliente : String
+        - versaoOrcamento : Integer
+        - decididoEm : Instant
+    }
+
+    class ItemOrdemEmbutido <<Embutido N:M>> {
+        - catalogoItemId : String
+        - codigo : String
+        - nome : String
+        - tipo : TipoCatalogoItem
+        - quantidade : BigDecimal
+        - valorUnitario : BigDecimal
+        - desconto : BigDecimal
+        - subtotal : BigDecimal
+    }
+
+    class RevisaoOrcamento <<Snapshot Imutavel>> {
+        - versao : int
+        - registradaEm : Instant
+        - autor : String
+        - motivo : String
+        - statusNoMomento : StatusOrdemServico
+        - valorTotalPecas : BigDecimal
+        - valorTotalServicos : BigDecimal
+        - valorTotalGeral : BigDecimal
+        - itensSnapshot : List<ItemOrdemEmbutido>
+    }
+
+    class EventoLinhaTempo <<Embutido>> {
+        - instante : Instant
+        - tipo : String
+        - statusAnterior : String
+        - statusNovo : String
+        - descricao : String
+        - autor : String
+    }
+
+    class MigradorSchemaOS <<AbstractMongoEventListener>> {
+        + onAfterLoad(event : AfterLoadEvent) : void
+        + onAfterConvert(event : AfterConvertEvent) : void
+        + migrarDocumentoBson(bson : Document) : Document
+        + migrarSeNecessario(documento : OrdemServicoDocumento) : OrdemServicoDocumento
+    }
+
+    class TemplateCategoriaDocumento <<@Document("templates_categoria") @TypeAlias("template_categoria")>> {
+        - id : String <<@Id>>
+        - codigoCategoria : String <<@Indexed(unique=true)>>
+        - nomeExibicao : String
+        - padraoSistema : boolean
+        - checklistInspecao : List<String>
+        - camposTecnicos : List<CampoTemplate>
+    }
+
+    class CampoTemplate <<Embutido>> {
+        - chave : String
+        - rotulo : String
+        - unidade : String
+        - obrigatorio : boolean
+    }
+
+    abstract class FichaTecnicaBase <<@JsonTypeInfo("tipoFicha")>> {
+        - observacoesTecnicas : String
+        + {abstract} obterTipoFicha() : String
+    }
+
+    class FichaEletronico <<@TypeAlias("ficha_eletronico")>>
+    class FichaVeiculo <<@TypeAlias("ficha_veiculo")>>
+    class FichaPredialClimatizacao <<@TypeAlias("ficha_predial_climatizacao")>>
+    class FichaServicoGeral <<@TypeAlias("ficha_servico_geral")>> {
+        - atributos : List<AtributoDinamico>
+    }
+    class AtributoDinamico <<Attribute Pattern>> {
+        - chave : String
+        - valor : String
+        - unidade : String
+    }
+}
+
+ClienteDocumento "1" <-- "0..*" AtivoDocumento : clienteId
+AtivoDocumento *-- "0..1" FichaTecnicaBase : fichaTecnica
+OrdemServicoDocumento *-- "1" ClienteResumo : cliente
+OrdemServicoDocumento *-- "1" AtivoResumo : ativo
+OrdemServicoDocumento *-- "0..1" TecnicoResumo : tecnico
+OrdemServicoDocumento *-- "0..1" FichaTecnicaBase : fichaTecnica
+OrdemServicoDocumento *-- "0..1" LaudoTecnicoEmbutido : laudoTecnico
+OrdemServicoDocumento *-- "0..1" AprovacaoCliente : aprovacaoCliente
+OrdemServicoDocumento *-- "0..*" ItemOrdemEmbutido : itens
+OrdemServicoDocumento *-- "0..*" RevisaoOrcamento : historicoRevisoes
+OrdemServicoDocumento *-- "0..*" EventoLinhaTempo : linhaDoTempo
+ItemOrdemEmbutido ..> CatalogoItemDocumento : catalogoItemId
+MigradorSchemaOS ..> OrdemServicoDocumento : migra v1 -> v2 na leitura
+
+TemplateCategoriaDocumento *-- "0..*" CampoTemplate : camposTecnicos
+FichaTecnicaBase <|-- FichaEletronico
+FichaTecnicaBase <|-- FichaVeiculo
+FichaTecnicaBase <|-- FichaPredialClimatizacao
+FichaTecnicaBase <|-- FichaServicoGeral
+FichaServicoGeral *-- "0..*" AtributoDinamico : atributos
+
+@enduml
