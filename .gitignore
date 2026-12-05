@@ -25,7 +25,7 @@ os-web/coverage/
 Thumbs.db
 *.log
 
-# Local AI tooling, private study notebook & member delivery packs (NEVER commit!)
+# Local AI tooling, private study notebook.
 AGENTS.md
 GEMINI.md
 .agents/
@@ -34,3 +34,4 @@ GEMINI.md
 .estudo-privado/
 entregas-membros/
 gerar-pacotes-membros.ps1
+relatorios-membros/
