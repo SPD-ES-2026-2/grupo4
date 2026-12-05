@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ScrollPane?>
+<?import javafx.scene.control.TableColumn?>
+<?import javafx.scene.control.TableView?>
+<?import javafx.scene.layout.ColumnConstraints?>
+<?import javafx.scene.layout.GridPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Priority?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.VBox?>
+
+<ScrollPane xmlns="http://javafx.com/javafx/21"
+            xmlns:fx="http://javafx.com/fxml/1"
+            fx:controller="br.ufg.inf.ordemsync.desktop.controller.DashboardController"
+            fitToWidth="true"
+            styleClass="painel-central">
+
+    <content>
+        <VBox spacing="18" styleClass="painel-central">
+            <padding>
+                <Insets top="24" right="24" bottom="24" left="24"/>
+            </padding>
+
+            <HBox alignment="CENTER_LEFT" spacing="12">
+                <VBox spacing="3">
+                    <Label text="Dashboard Operacional" styleClass="titulo-pagina"/>
+                    <Label fx:id="lblResumoTopo"
+                           text="Total de OS no SQLite: 0 | Outbox pendente: 0"
+                           styleClass="subtitulo-pagina"/>
+                </VBox>
+                <Region HBox.hgrow="ALWAYS"/>
+                <Label fx:id="lblIndicadorConexao"
+                       text="OFFLINE — SQLite Local"
+                       styleClass="indicador-offline"/>
+                <Button text="Atualizar" onAction="#atualizarDashboard" styleClass="botao-primario"/>
+            </HBox>
+
+            <GridPane hgap="12" vgap="12">
+                <columnConstraints>
+                    <ColumnConstraints percentWidth="16.66"/>
+                    <ColumnConstraints percentWidth="16.66"/>
+                    <ColumnConstraints percentWidth="16.66"/>
+                    <ColumnConstraints percentWidth="16.66"/>
+                    <ColumnConstraints percentWidth="16.66"/>
+                    <ColumnConstraints percentWidth="16.70"/>
+                </columnConstraints>
+
+                <VBox spacing="6" styleClass="cartao-kpi, kpi-aberta" GridPane.columnIndex="0">
+                    <Label text="Abertas" styleClass="rotulo-kpi"/>
+                    <Label fx:id="lblContadorAberta" text="0" styleClass="valor-kpi"/>
+                </VBox>
+
+                <VBox spacing="6" styleClass="cartao-kpi, kpi-diagnostico" GridPane.columnIndex="1">
+                    <Label text="Em Diagnostico" styleClass="rotulo-kpi"/>
+                    <Label fx:id="lblContadorDiagnostico" text="0" styleClass="valor-kpi"/>
+                </VBox>
+
+                <VBox spacing="6" styleClass="cartao-kpi, kpi-aguardando" GridPane.columnIndex="2">
+                    <Label text="Aguard. Aprovacao" styleClass="rotulo-kpi"/>
+                    <Label fx:id="lblContadorAguardando" text="0" styleClass="valor-kpi"/>
+                </VBox>
+
+                <VBox spacing="6" styleClass="cartao-kpi, kpi-execucao" GridPane.columnIndex="3">
+                    <Label text="Em Execucao" styleClass="rotulo-kpi"/>
+                    <Label fx:id="lblContadorExecucao" text="0" styleClass="valor-kpi"/>
+                </VBox>
+
+                <VBox spacing="6" styleClass="cartao-kpi, kpi-concluida" GridPane.columnIndex="4">
+                    <Label text="Concluidas" styleClass="rotulo-kpi"/>
+                    <Label fx:id="lblContadorConcluida" text="0" styleClass="valor-kpi"/>
+                </VBox>
+
+                <VBox spacing="6" styleClass="cartao-kpi, kpi-cancelada" GridPane.columnIndex="5">
+                    <Label text="Canceladas" styleClass="rotulo-kpi"/>
+                    <Label fx:id="lblContadorCancelada" text="0" styleClass="valor-kpi"/>
+                </VBox>
+            </GridPane>
+
+            <VBox spacing="10" styleClass="cartao">
+                <Label text="Ordens Urgentes e Prioridade Alta" styleClass="titulo-cartao"/>
+                <TableView fx:id="tabelaUrgentes" prefHeight="190" styleClass="tabela-dados" VBox.vgrow="ALWAYS">
+                    <columns>
+                        <TableColumn fx:id="colUrgProtocolo" text="Protocolo" prefWidth="130"/>
+                        <TableColumn fx:id="colUrgTitulo" text="Titulo" prefWidth="250"/>
+                        <TableColumn fx:id="colUrgCliente" text="Cliente" prefWidth="180"/>
+                        <TableColumn fx:id="colUrgPrioridade" text="Prioridade" prefWidth="110"/>
+                        <TableColumn fx:id="colUrgStatus" text="Status" prefWidth="160"/>
+                    </columns>
+                    <placeholder>
+                        <Label text="Nenhuma ordem urgente ou de alta prioridade em aberto."/>
+                    </placeholder>
+                </TableView>
+            </VBox>
+
+            <VBox spacing="10" styleClass="cartao">
+                <Label text="Decisoes de Clientes Sincronizadas (Portal Web -> SQLite)" styleClass="titulo-cartao"/>
+                <TableView fx:id="tabelaDecisoes" prefHeight="190" styleClass="tabela-dados" VBox.vgrow="ALWAYS">
+                    <columns>
+                        <TableColumn fx:id="colDecProtocolo" text="Protocolo" prefWidth="130"/>
+                        <TableColumn fx:id="colDecTitulo" text="Titulo" prefWidth="210"/>
+                        <TableColumn fx:id="colDecDecisao" text="Decisao" prefWidth="150"/>
+                        <TableColumn fx:id="colDecStatus" text="Status Atual" prefWidth="140"/>
+                        <TableColumn fx:id="colDecComentario" text="Comentario do Cliente" prefWidth="240"/>
+                    </columns>
+                    <placeholder>
+                        <Label text="Nenhuma aprovacao ou pedido de revisao sincronizado ate o momento."/>
+                    </placeholder>
+                </TableView>
+            </VBox>
+        </VBox>
+    </content>
+</ScrollPane>

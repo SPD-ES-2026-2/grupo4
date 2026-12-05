@@ -24,13 +24,3 @@ os-web/coverage/
 .DS_Store
 Thumbs.db
 *.log
-
-# Local AI tooling, private study notebook & member delivery packs (NEVER commit!)
-AGENTS.md
-GEMINI.md
-.agents/
-.gemini/
-.antigravity/
-.estudo-privado/
-entregas-membros/
-gerar-pacotes-membros.ps1
