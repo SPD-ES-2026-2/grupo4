@@ -1,0 +1,215 @@
+@startuml classes-orm
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam linetype ortho
+
+title OrdemSync — Diagrama de Classes Relacional (SQLite / ORMLite — 1:1, 1:N e N:M)
+
+package "br.ufg.inf.ordemsync.orm" {
+
+    enum CategoriaAtivo {
+        ELETRONICO
+        VEICULO
+        PREDIAL_CLIMATIZACAO
+        SERVICO_GERAL
+        --
+        - descricao : String
+        + getDescricao() : String
+    }
+
+    enum StatusOrdemServico {
+        ABERTA
+        EM_DIAGNOSTICO
+        AGUARDANDO_APROVACAO
+        EM_EXECUCAO
+        CONCLUIDA
+        CANCELADA
+        --
+        + obterProximosStatusPermitidos() : Set<StatusOrdemServico>
+        + podeTransicionarPara(destino : StatusOrdemServico) : boolean
+        + validarTransicaoPara(destino : StatusOrdemServico) : void
+    }
+
+    enum PrioridadeOS {
+        BAIXA
+        NORMAL
+        ALTA
+        URGENTE
+    }
+
+    enum TipoCatalogoItem {
+        PECA
+        SERVICO
+    }
+
+    enum OperacaoOutbox {
+        CRIACAO
+        ATUALIZACAO
+        EXCLUSAO
+    }
+
+    enum StatusEnvioOutbox {
+        PENDENTE
+        ENVIADO
+        ERRO
+    }
+
+    class Cliente <<@DatabaseTable("clientes")>> {
+        - id : Integer <<PK>>
+        - nome : String
+        - documento : String <<UNIQUE>>
+        - telefone : String
+        - email : String
+        - endereco : String
+        - criadoEm : String
+    }
+
+    class Ativo <<@DatabaseTable("ativos")>> {
+        - id : Integer <<PK>>
+        - cliente : Cliente <<FK cliente_id>>
+        - categoria : CategoriaAtivo
+        - identificadorUnico : String <<UNIQUE>>
+        - marca : String
+        - modelo : String
+        - descricaoResumida : String
+        - criadoEm : String
+    }
+
+    class Tecnico <<@DatabaseTable("tecnicos")>> {
+        - id : Integer <<PK>>
+        - nome : String
+        - especialidade : String
+        - registroProfissional : String <<UNIQUE>>
+        - ativo : boolean
+        - criadoEm : String
+    }
+
+    class CatalogoItem <<@DatabaseTable("catalogo_itens")>> {
+        - id : Integer <<PK>>
+        - codigo : String <<UNIQUE>>
+        - nome : String
+        - tipo : TipoCatalogoItem
+        - unidadeMedida : String
+        - valorUnitarioPadrao : Double
+        - estoqueAtual : Integer
+        - criadoEm : String
+    }
+
+    class OrdemServico <<@DatabaseTable("ordens_servico")>> {
+        - id : Integer <<PK>>
+        - protocolo : String <<UNIQUE>>
+        - cliente : Cliente <<FK cliente_id>>
+        - ativo : Ativo <<FK ativo_id>>
+        - tecnico : Tecnico <<FK tecnico_id>>
+        - status : StatusOrdemServico
+        - prioridade : PrioridadeOS
+        - titulo : String
+        - problemaRelatado : String
+        - observacoes : String
+        - valorEstimado : Double
+        - valorTotal : Double
+        - aprovadaPeloCliente : Boolean
+        - comentarioCliente : String
+        - decisaoClienteEm : String
+        - abertaEm : String
+        - atualizadaEm : String
+        - concluidaEm : String
+        + transicionarStatus(novoStatus : StatusOrdemServico) : void
+        + recalcularValorTotal(itens : List<ItemOrdemServico>) : Double
+    }
+
+    class ItemOrdemServico <<@DatabaseTable("itens_ordem_servico")>> {
+        - id : Integer <<PK>>
+        - ordemServico : OrdemServico <<FK ordem_servico_id>>
+        - catalogoItem : CatalogoItem <<FK catalogo_item_id>>
+        - quantidade : Double
+        - valorUnitario : Double
+        - desconto : Double
+        - subtotal : Double
+        + recalcularSubtotal() : Double
+    }
+
+    class LaudoTecnico <<@DatabaseTable("laudos_tecnicos")>> {
+        - id : Integer <<PK>>
+        - ordemServico : OrdemServico <<FK UNIQUE ordem_servico_id>>
+        - diagnostico : String
+        - causaRaiz : String
+        - solucao : String
+        - garantiaDias : int
+        - observacoes : String
+        - emitidoEm : String
+        - atualizadoEm : String
+    }
+
+    class EventoOutbox <<@DatabaseTable("eventos_outbox")>> {
+        - id : Integer <<PK>>
+        - entidade : String
+        - idEntidade : Integer
+        - operacao : OperacaoOutbox
+        - payloadJson : String
+        - statusEnvio : StatusEnvioOutbox
+        - tentativas : int
+        - criadoEm : String
+    }
+
+    abstract class RepositorioGenerico<T, ID> {
+        + criar(entidade : T) : T
+        + atualizar(entidade : T) : T
+        + salvar(entidade : T) : T
+        + buscarPorId(id : ID) : Optional<T>
+        + listarTodos() : List<T>
+        + removerPorId(id : ID) : boolean
+        + contar() : long
+    }
+
+    class ClienteRepositorio
+    class AtivoRepositorio
+    class TecnicoRepositorio
+    class CatalogoItemRepositorio
+    class OrdemServicoRepositorio {
+        + gerarProximoProtocolo() : String
+        + buscarPorProtocolo(protocolo : String) : Optional<OrdemServico>
+        + aplicarDecisaoCliente(osId : Long, aprovado : boolean, comentario : String) : OrdemServico
+        + listarComDecisaoCliente() : List<OrdemServico>
+    }
+    class ItemOrdemServicoRepositorio
+    class LaudoTecnicoRepositorio
+    class OutboxRepositorio
+}
+
+package "br.ufg.inf.ordemsync.integrador.mapeamento" {
+    class MapeamentoId <<@DatabaseTable("mapeamento_ids")>> {
+        - id : Integer <<PK>>
+        - entidade : String
+        - idSql : Integer
+        - idMongo : String
+        - ultimoHash : String
+        - atualizadoEm : String
+    }
+}
+
+Cliente "1" -- "0..*" Ativo : possui (1:N) >
+Cliente "1" -- "0..*" OrdemServico : solicita (1:N) >
+Ativo "1" -- "0..*" OrdemServico : recebe (1:N) >
+Tecnico "0..1" -- "0..*" OrdemServico : executa (1:N) >
+OrdemServico "1" -- "0..1" LaudoTecnico : possui (1:1 unico) >
+OrdemServico "1" -- "0..*" ItemOrdemServico : contem (N:M) >
+CatalogoItem "1" -- "0..*" ItemOrdemServico : compoe (N:M) >
+
+Ativo --> CategoriaAtivo
+CatalogoItem --> TipoCatalogoItem
+OrdemServico --> StatusOrdemServico
+OrdemServico --> PrioridadeOS
+EventoOutbox --> OperacaoOutbox
+EventoOutbox --> StatusEnvioOutbox
+
+RepositorioGenerico <|-- ClienteRepositorio
+RepositorioGenerico <|-- AtivoRepositorio
+RepositorioGenerico <|-- TecnicoRepositorio
+RepositorioGenerico <|-- CatalogoItemRepositorio
+RepositorioGenerico <|-- OrdemServicoRepositorio
+RepositorioGenerico <|-- ItemOrdemServicoRepositorio
+RepositorioGenerico <|-- LaudoTecnicoRepositorio
+RepositorioGenerico <|-- OutboxRepositorio
+
+@enduml
