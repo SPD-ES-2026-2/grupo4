@@ -1,0 +1,120 @@
+@startuml componentes
+skinparam shadowing false
+skinparam componentStyle rectangle
+skinparam linetype ortho
+
+title OrdemSync — Diagrama de Componentes da Arquitetura Multi-Modulo
+
+package "Aplicacao Desktop Offline-First" {
+    component "os-desktop\n(JavaFX 21 MVC)" as Desktop {
+        component "PrincipalController\n+ DashboardController" as CtrlPrincipal
+        component "OrdemServicoController\n+ LaudoTecnicoModalController" as CtrlOS
+        component "Cliente / Ativo / Tecnico\n/ Catalogo Controllers" as CtrlCadastros
+        component "DashboardDesktopService\n+ ExportadorOSService (JSON/XML)" as SvcDashDesk
+        component "OrdemServicoDesktopService\n+ Servicos de Cadastros" as SvcOSDesktop
+    }
+
+    component "os-core-orm\n(ORMLite + SQLite)" as CoreOrm {
+        component "Database\n(TransactionManager)" as DbSqlite
+        component "OrdemServicoRepositorio\n+ ItemOrdemServicoRepositorio\n+ LaudoTecnicoRepositorio" as RepoOS
+        component "Cliente / Ativo / Tecnico\n/ Catalogo Repositorios" as RepoCad
+        component "OutboxRepositorio" as RepoOutbox
+    }
+
+    database "SQLite Local\n(ordemsync.db)" as Sqlite
+}
+
+package "Camada de Integracao Assincrona" {
+    component "os-integrador\n(Java 21 + Lettuce 7.9)" as Integrador {
+        component "MonitorOutboxService\n(Poller + Retries)" as MonitorOutbox
+        component "SincronizadorOsOrmParaOdm\n+ AssinanteOsOrmParaOdmRedis" as SyncOS
+        component "SincronizadorOsOdmParaOrm\n+ AssinanteOsOdmParaOrmRedis" as SyncReverso
+        component "SincronizadorCliente / Ativo\n/ Tecnico / Catalogo" as SyncCad
+        component "AntiLoopHashService\n(SHA-256)" as AntiLoop
+        component "OrdemServicoApiClient\n+ TelemetriaSincronizacaoApiClient" as HttpOsClient
+        component "MapeamentoIdRepositorio" as RepoMap
+    }
+
+    queue "Redis 7.4 Pub/Sub\n- ordemsync:clientes / ativos / tecnicos / catalogo\n- ordemsync:os:orm-para-odm\n- ordemsync:os:odm-para-orm" as Redis
+}
+
+package "Camada Central REST & ODM" {
+    component "os-api\n(Spring Boot 4.2 + Jackson 3)" as Api {
+        component "OrdemServicoController\n+ SincronizacaoController" as ApiOSCtrl
+        component "Cliente / Ativo / Tecnico\n/ Catalogo / Template Controllers" as ApiCadCtrl
+        component "OrdemServicoService\n+ RevisaoOrcamentoService" as ApiOSSvc
+        component "MetricasOrdensService\n(Aggregation Pipeline)" as ApiMetricas
+        component "PublicadorRedisReverso\n(Lettuce)" as PubReverso
+        component "MigradorSchemaOS\n(Schema v1 -> v2)" as Migrador
+        component "TratadorExcecoesGlobal\n(RFC 9457 ProblemDetail)" as Excecoes
+        component "Repositorios MongoDB\n+ MongoTemplate" as ApiOSRepo
+    }
+
+    database "MongoDB 7\n(banco ordemsync)" as Mongo
+}
+
+package "Portal Web Responsivo" {
+    component "os-web\n(Next.js 16.5 + React 19)" as Web {
+        component "PainelKanban (/painel)\n+ Metricas + HistoricoRevisoes" as Kanban
+        component "PortalAcompanhamentoCliente\n(/acompanhar/[protocolo])" as PortalCliente
+        component "MonitorSincronizacao\n(/sincronizacao)" as MonitorSync
+        component "GestaoClientes / Ativos\n/ Catalogo / Templates" as TelasWeb
+        component "Cliente HTTP Tipado\n(src/lib/api.ts)" as ApiClientWeb
+    }
+}
+
+CtrlPrincipal --> CtrlOS
+CtrlPrincipal --> CtrlCadastros
+CtrlPrincipal --> SvcDashDesk
+CtrlOS --> SvcOSDesktop
+CtrlCadastros --> SvcOSDesktop
+
+SvcDashDesk --> RepoOS
+SvcDashDesk --> RepoOutbox
+SvcOSDesktop --> DbSqlite : transacao atomica
+SvcOSDesktop --> RepoOS
+SvcOSDesktop --> RepoCad
+SvcOSDesktop --> RepoOutbox
+
+RepoOS --> Sqlite
+RepoCad --> Sqlite
+RepoOutbox --> Sqlite
+
+MonitorOutbox --> RepoOutbox : le PENDENTE / marca ENVIADO
+MonitorOutbox --> RepoMap
+MonitorOutbox --> Redis : PUBLISH ORM -> ODM
+Redis --> SyncOS : SUBSCRIBE orm-para-odm
+Redis --> SyncReverso : SUBSCRIBE odm-para-orm
+Redis --> SyncCad : SUBSCRIBE canais CRUD
+
+SyncOS --> AntiLoop
+SyncOS --> RepoMap
+SyncOS --> HttpOsClient
+SyncReverso --> AntiLoop
+SyncReverso --> RepoMap
+SyncReverso --> RepoOS : aplicarDecisaoCliente() sem Outbox
+SyncReverso --> HttpOsClient : POST /api/v1/sincronizacoes
+RepoMap --> Sqlite
+
+HttpOsClient --> ApiOSCtrl : HTTP JSON
+SyncCad --> ApiCadCtrl : HTTP JSON
+
+Kanban --> ApiClientWeb
+PortalCliente --> ApiClientWeb
+MonitorSync --> ApiClientWeb
+TelasWeb --> ApiClientWeb
+ApiClientWeb --> ApiOSCtrl : REST JSON/XML
+ApiClientWeb --> ApiCadCtrl : REST JSON/XML
+
+ApiOSCtrl --> ApiOSSvc
+ApiOSCtrl --> ApiMetricas
+ApiOSSvc --> Migrador
+ApiOSSvc --> PubReverso
+PubReverso --> Redis : PUBLISH odm-para-orm
+ApiOSSvc --> ApiOSRepo
+ApiMetricas --> ApiOSRepo
+ApiCadCtrl --> ApiOSRepo
+ApiOSRepo --> Mongo
+ApiOSCtrl ..> Excecoes
+
+@enduml
