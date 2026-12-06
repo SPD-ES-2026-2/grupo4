@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.ComboBox?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.TableColumn?>
+<?import javafx.scene.control.TableView?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.VBox?>
+
+<VBox xmlns="http://javafx.com/javafx/21"
+      xmlns:fx="http://javafx.com/fxml/1"
+      fx:controller="br.ufg.inf.ordemsync.desktop.controller.AtivoController"
+      spacing="16"
+      styleClass="painel-central">
+
+    <padding>
+        <Insets top="24" right="24" bottom="24" left="24"/>
+    </padding>
+
+    <HBox alignment="CENTER_LEFT" spacing="12">
+        <VBox spacing="2">
+            <Label text="Ativos" styleClass="titulo-pagina"/>
+            <Label text="Cadastro de ativos vinculados 1:N a clientes com enfileiramento local no Outbox."
+                   styleClass="subtitulo-pagina"/>
+        </VBox>
+        <Region HBox.hgrow="ALWAYS"/>
+        <TextField fx:id="campoBusca" promptText="Buscar por serial, marca ou modelo..." prefWidth="260"
+                   styleClass="campo-texto"/>
+        <Button text="Novo Ativo" onAction="#novoAtivo" styleClass="botao-secundario"/>
+    </HBox>
+
+    <HBox spacing="18" VBox.vgrow="ALWAYS">
+        <VBox spacing="10" styleClass="cartao" HBox.hgrow="ALWAYS">
+            <Label text="Ativos Cadastrados" styleClass="titulo-cartao"/>
+            <TableView fx:id="tabelaAtivos" VBox.vgrow="ALWAYS" styleClass="tabela-dados">
+                <columns>
+                    <TableColumn fx:id="colunaId" text="ID" prefWidth="50"/>
+                    <TableColumn fx:id="colunaCliente" text="Cliente" prefWidth="170"/>
+                    <TableColumn fx:id="colunaCategoria" text="Categoria" prefWidth="140"/>
+                    <TableColumn fx:id="colunaIdentificador" text="Identificador Unico" prefWidth="140"/>
+                    <TableColumn fx:id="colunaMarcaModelo" text="Marca / Modelo" prefWidth="170"/>
+                </columns>
+                <columnResizePolicy>
+                    <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
+                </columnResizePolicy>
+            </TableView>
+        </VBox>
+
+        <VBox spacing="10" prefWidth="340" minWidth="310" styleClass="cartao">
+            <Label text="Dados do Ativo" styleClass="titulo-cartao"/>
+
+            <VBox spacing="4">
+                <Label text="Cliente proprietario *" styleClass="rotulo-campo"/>
+                <ComboBox fx:id="comboCliente" promptText="Selecione um cliente..." maxWidth="Infinity"
+                          styleClass="campo-texto"/>
+            </VBox>
+
+            <VBox spacing="4">
+                <Label text="Categoria *" styleClass="rotulo-campo"/>
+                <ComboBox fx:id="comboCategoria" promptText="Selecione a categoria..." maxWidth="Infinity"
+                          styleClass="campo-texto"/>
+            </VBox>
+
+            <VBox spacing="4">
+                <Label text="Identificador unico *" styleClass="rotulo-campo"/>
+                <TextField fx:id="campoIdentificadorUnico" promptText="Ex.: SN-DELL-2026 ou ABC-1D23"
+                           styleClass="campo-texto"/>
+            </VBox>
+
+            <VBox spacing="4">
+                <Label text="Marca *" styleClass="rotulo-campo"/>
+                <TextField fx:id="campoMarca" promptText="Ex.: Dell, Toyota, Daikin" styleClass="campo-texto"/>
+            </VBox>
+
+            <VBox spacing="4">
+                <Label text="Modelo *" styleClass="rotulo-campo"/>
+                <TextField fx:id="campoModelo" promptText="Ex.: Latitude 5440, Corolla XEi" styleClass="campo-texto"/>
+            </VBox>
+
+            <VBox spacing="4">
+                <Label text="Descricao resumida" styleClass="rotulo-campo"/>
+                <TextField fx:id="campoDescricaoResumida" promptText="Detalhes rapidos do ativo"
+                           styleClass="campo-texto"/>
+            </VBox>
+
+            <Label fx:id="rotuloFeedback" wrapText="true" minHeight="32"/>
+
+            <HBox spacing="8">
+                <Button text="Salvar" onAction="#salvarAtivo" maxWidth="Infinity" HBox.hgrow="ALWAYS"
+                        styleClass="botao-primario"/>
+                <Button fx:id="btnExcluir" text="Excluir" onAction="#excluirAtivo"
+                        styleClass="botao-perigo"/>
+            </HBox>
+        </VBox>
+    </HBox>
+</VBox>

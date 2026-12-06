@@ -1,0 +1,151 @@
+@startuml modelo-canonico
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam linetype ortho
+
+title OrdemSync — Modelo Canonico, Envelope Redis e Controle Anti-Loop SHA-256
+
+package "br.ufg.inf.ordemsync.integrador.evento" {
+    class EventoCrud {
+        - idEvento : String
+        - origem : String <<DESKTOP_SQLITE | API_MONGODB>>
+        - entidade : String
+        - operacao : String <<CRIACAO | ATUALIZACAO | EXCLUSAO>>
+        - idSql : Integer
+        - idMongo : String
+        - hashConteudo : String <<SHA-256>>
+        - ocorridoEm : String
+        - payloadJson : String
+        + criar(...) : EventoCrud
+        + paraJson() : String
+        + deJson(json : String) : EventoCrud
+    }
+}
+
+package "br.ufg.inf.ordemsync.integrador.canonico" {
+    class ClienteCanonico {
+        - idSql : Integer
+        - idMongo : String
+        - nome : String
+        - documento : String
+        + calcularHashSha256() : String
+    }
+
+    class AtivoCanonico {
+        - idSql : Integer
+        - idMongo : String
+        - clienteIdSql : Integer
+        - clienteIdMongo : String
+        - categoria : String
+        - identificadorUnico : String
+        + calcularHashSha256() : String
+    }
+
+    class TecnicoCanonico {
+        - idSql : Integer
+        - idMongo : String
+        - nome : String
+        - registroProfissional : String
+        + calcularHashSha256() : String
+    }
+
+    class CatalogoCanonico {
+        - idSql : Integer
+        - idMongo : String
+        - codigo : String
+        - nome : String
+        - tipo : String
+        - valorUnitarioPadrao : Double
+        + calcularHashSha256() : String
+    }
+
+    class OrdemServicoCanonica {
+        - idSql : Integer
+        - idMongo : String
+        - protocolo : String
+        - status : String
+        - prioridade : String
+        - titulo : String
+        - valorEstimado : Double
+        - valorTotal : Double
+        - laudoTecnico : LaudoCanonico
+        - itens : List<ItemOrdemCanonico>
+        + dePayloadOutbox(...) : OrdemServicoCanonica
+        + calcularHashSha256() : String
+    }
+
+    class "OrdemServicoCanonica.LaudoCanonico" as LaudoCanonico {
+        - diagnostico : String
+        - causaRaiz : String
+        - solucao : String
+        - garantiaDias : Integer
+    }
+
+    class "OrdemServicoCanonica.ItemOrdemCanonico" as ItemOrdemCanonico {
+        - catalogoItemIdSql : Integer
+        - catalogoItemIdMongo : String
+        - codigo : String
+        - quantidade : Double
+        - valorUnitario : Double
+        - subtotal : Double
+    }
+}
+
+package "br.ufg.inf.ordemsync.integrador.mapeamento" {
+    class MapeamentoId <<@DatabaseTable("mapeamento_ids")>> {
+        - id : Integer <<PK>>
+        - entidade : String
+        - idSql : Integer
+        - idMongo : String
+        - ultimoHash : String
+        - atualizadoEm : String
+    }
+}
+
+package "br.ufg.inf.ordemsync.integrador.sincronizacao" {
+    class AntiLoopHashService {
+        + calcularHashSha256(payloadCanonico : String) : String
+        + calcularHashCampos(campos : String...) : String
+        + deveBloquearEvento(evento : EventoCrud, origemDestino : String, map : Optional<MapeamentoId>, hash : String) : boolean
+        + registrarProcessamento(evento : EventoCrud, origemDestino : String, hash : String) : void
+    }
+
+    class MonitorOutboxService {
+        - limiteTentativas : int
+        + iniciarMonitoramento(intervaloSegundos : long) : void
+        + processarCicloPendentes() : int
+    }
+
+    class SincronizadorOsOrmParaOdm {
+        + processarMensagemRecebida(mensagemJson : String) : boolean
+    }
+
+    class SincronizadorOsOdmParaOrm {
+        + processarMensagemRecebida(mensagemJson : String) : boolean
+    }
+
+    interface DestinoTelemetriaSincronizacao {
+        + registrar(registro : RegistroTelemetria) : void
+    }
+}
+
+EventoCrud ..> ClienteCanonico : ordemsync:clientes
+EventoCrud ..> AtivoCanonico : ordemsync:ativos
+EventoCrud ..> TecnicoCanonico : ordemsync:tecnicos
+EventoCrud ..> CatalogoCanonico : ordemsync:catalogo
+EventoCrud ..> OrdemServicoCanonica : ordemsync:os:orm-para-odm
+
+OrdemServicoCanonica *-- "0..1" LaudoCanonico : laudoTecnico
+OrdemServicoCanonica *-- "0..*" ItemOrdemCanonico : itens
+MonitorOutboxService ..> EventoCrud : publica
+SincronizadorOsOrmParaOdm ..> EventoCrud : consome ORM -> ODM
+SincronizadorOsOrmParaOdm --> AntiLoopHashService : valida eco
+SincronizadorOsOrmParaOdm --> MapeamentoId : correlaciona IDs
+SincronizadorOsOrmParaOdm --> DestinoTelemetriaSincronizacao : reporta latencia
+
+SincronizadorOsOdmParaOrm ..> EventoCrud : consome ODM -> ORM
+SincronizadorOsOdmParaOrm --> AntiLoopHashService : valida eco
+SincronizadorOsOdmParaOrm --> MapeamentoId : busca idSql por idMongo
+SincronizadorOsOdmParaOrm --> DestinoTelemetriaSincronizacao : reporta latencia
+
+@enduml

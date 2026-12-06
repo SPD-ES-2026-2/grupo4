@@ -1,0 +1,82 @@
+@startuml sequencia-integracao
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+skinparam maxMessageSize 220
+
+title OrdemSync — Sequencia de Integracao Bidirecional (ORM <-> ODM via Redis Pub/Sub)
+
+actor "Atendente\n(os-desktop)" as Atendente
+participant "OrdemServicoDesktopService" as SvcDesk
+database "SQLite Local\n(os-core-orm)" as Sqlite
+participant "MonitorOutboxService" as Poller
+queue "Redis 7.4 Pub/Sub" as Redis
+participant "SincronizadorOsOrmParaOdm" as SyncFwd
+participant "SincronizadorOsOdmParaOrm" as SyncRev
+participant "os-api\n(Spring Boot 4.2)" as Api
+database "MongoDB 7\n(ODM)" as Mongo
+actor "Cliente\n(os-web Mobile)" as Cliente
+
+== Fluxo 1: Operacao Offline-First e Sincronizacao ORM -> ODM ==
+
+Atendente -> SvcDesk : abrirOrdem() / atualizarItens() / transicionarStatus(AGUARDANDO_APROVACAO)
+activate SvcDesk
+SvcDesk -> Sqlite : BEGIN TRANSACTION\nINSERT/UPDATE ordens_servico + itens_ordem_servico\nINSERT eventos_outbox (status=PENDENTE)\nCOMMIT
+Sqlite --> SvcDesk : OrdemServico salva + EventoOutbox
+deactivate SvcDesk
+
+loop Polling a cada 5s
+    Poller -> Sqlite : OutboxRepositorio.listarPendentes()
+    Sqlite --> Poller : Lista<EventoOutbox>
+    Poller -> Poller : OrdemServicoCanonica.dePayloadOutbox()\ncalcularHashSha256()
+    Poller -> Redis : PUBLISH ordemsync:os:orm-para-odm\n(EventoCrud origem=DESKTOP_SQLITE, hashConteudo)
+    Poller -> Sqlite : OutboxRepositorio.marcarComoEnviado(id)
+end
+
+Redis -> SyncFwd : message(ordemsync:os:orm-para-odm, EventoCrud)
+activate SyncFwd
+SyncFwd -> SyncFwd : AntiLoopHashService.deveBloquearEvento(origemDestino=API_MONGODB)
+SyncFwd -> Api : POST /api/v1/ordens-servico\nou PUT /api/v1/ordens-servico/{idMongo}
+activate Api
+Api -> Mongo : upsert OrdemServicoDocumento (v2, itens, historicoRevisoes[])
+Mongo --> Api : idMongo confirmado
+Api --> SyncFwd : HTTP 200/201 { id: idMongo }
+deactivate Api
+SyncFwd -> Sqlite : MapeamentoIdRepositorio.registrarOuAtualizar(idSql, idMongo, hash)
+SyncFwd -> Api : POST /api/v1/sincronizacoes\n(direcao=ORM_PARA_ODM, latenciaMs, hash)
+deactivate SyncFwd
+
+== Fluxo 2: Aprovacao do Cliente na Web e Sincronizacao Reversa ODM -> ORM ==
+
+Cliente -> Api : GET /api/v1/ordens-servico/protocolo/{codigo}
+Api -> Mongo : findByProtocolo(codigo) + MigradorSchemaOS
+Mongo --> Api : OrdemServicoDocumento
+Api --> Cliente : Detalhes em BRL, ficha tecnica, revisoes e linha do tempo
+
+Cliente -> Api : PATCH /api/v1/ordens-servico/{id}/aprovacao-cliente\n{ aprovado: true/false, comentario, nomeCliente }
+activate Api
+Api -> Mongo : grava AprovacaoCliente,\nregistra em linhaDoTempo[],\ntransiciona status (EM_EXECUCAO ou EM_DIAGNOSTICO)
+Mongo --> Api : OrdemServicoDocumento atualizado
+Api -> Redis : PublicadorRedisReverso.publicarAprovacaoCliente()\nPUBLISH ordemsync:os:odm-para-orm\n(EventoCrud origem=API_MONGODB, hashConteudo SHA-256)
+Api --> Cliente : HTTP 200 OrdemServicoResposta
+deactivate Api
+
+Redis -> SyncRev : message(ordemsync:os:odm-para-orm, EventoCrud)
+activate SyncRev
+SyncRev -> Sqlite : MapeamentoIdRepositorio.buscarPorEntidadeEIdMongo(idMongo)
+Sqlite --> SyncRev : MapeamentoId (idSql, ultimoHash)
+SyncRev -> SyncRev : AntiLoopHashService.deveBloquearEvento(origemDestino=DESKTOP_SQLITE)
+
+alt Evento inedito (hash diferente)
+    SyncRev -> Sqlite : OrdemServicoRepositorio.aplicarDecisaoCliente(idSql, aprovado, comentario)\n[Atualizacao direta SEM gerar EventoOutbox]
+    SyncRev -> Sqlite : MapeamentoIdRepositorio.registrarOuAtualizar(idSql, idMongo, hash)
+    SyncRev -> Api : POST /api/v1/sincronizacoes\n(direcao=ODM_PARA_ORM, idSql, idMongo, hash, latenciaMs, status=SUCESSO)
+    Api -> Mongo : INSERT registros_sincronizacao
+else Eco detectado (mesmo hash SHA-256)
+    SyncRev -> Api : POST /api/v1/sincronizacoes\n(direcao=ODM_PARA_ORM, status=BLOQUEADO_ANTILOOP)
+end
+deactivate SyncRev
+
+Atendente -> Sqlite : DashboardController (auto-refresh 5s)\nDashboardDesktopService.carregarResumo()
+Sqlite --> Atendente : Contadores por status + tabela Decisoes Recentes do Cliente
+
+@enduml
